@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="corridor_swap_w110">
+    <physics type="ode">
+      <real_time_update_rate>1000.0</real_time_update_rate>
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+    </physics>
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+    <model name="walls"><static>true</static>
+            <link name="w0"><pose>4.700 0.100 0.25 0 0 0</pose><collision name='c'><geometry><box><size>9.400 0.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>9.400 0.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w1"><pose>0.100 1.800 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.200 3.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.200 3.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w2"><pose>4.700 0.675 0.25 0 0 0</pose><collision name='c'><geometry><box><size>5.000 0.950 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>5.000 0.950 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w3"><pose>9.300 1.800 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.200 3.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.200 3.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w4"><pose>4.700 2.825 0.25 0 0 0</pose><collision name='c'><geometry><box><size>5.000 1.150 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>5.000 1.150 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w5"><pose>1.200 3.300 0.25 0 0 0</pose><collision name='c'><geometry><box><size>2.000 0.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>2.000 0.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w6"><pose>8.200 3.300 0.25 0 0 0</pose><collision name='c'><geometry><box><size>2.000 0.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>2.000 0.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+    </model>
+  </world>
+</sdf>
