@@ -3,6 +3,24 @@
 Companion to `RESEARCH_PLAN.md` (the research plan). This file turns each phase into concrete,
 ordered work items with deliverables and exit criteria.
 
+## Positioning (updated 2026-11-29, see `docs/related_work.md`)
+
+No established decentralized multi-robot coordination package exists for Nav2. The maintainers keep
+it out of core and point to plugins. The project is therefore framed **package-first**:
+
+* **`nav2_fleet_coordination`**: drop-in, decentralized, with stock Nav2/MPPI left untouched.
+  A **rule-based coordinator is the default** (B2/B3) and the **learned policy is an optional
+  upgrade**. Users get value on day one; the paper claim is that the learned policy beats the rules.
+* **Standalone benchmark**: multi-robot Nav2 scenarios + metrics. No such benchmark exists, and it is
+  the most reusable piece.
+* **Headline claim**: robustness under unreliable communication and mixed fleets, plus
+  bottleneck deadlocks. This is where traffic-light / Open-RMF approaches are weakest and what
+  CoRL-MPPI (closest competitor) does not test.
+* Generalize across robots: normalize observations by robot radius and max speed, and train across
+  robot sizes, so users need **no retraining**.
+* Distros: develop on Humble (this laptop), and support **Jazzy and Kilted through Docker**. Investigate
+  feeding blocked edges to Kilted's `nav2_route` ReroutingService.
+
 ## Machine & stack decisions
 
 Checked on this laptop (2026-11-29):
@@ -15,7 +33,8 @@ Checked on this laptop (2026-11-29):
 | CPU / RAM | 16 threads / 15 GB | Gazebo capped at 4 robots, headless. Training env runs on vectorized NumPy. |
 | GPU | RTX 3060 Laptop, 6 GB | Enough for MAPPO, which is small MLPs. A CPU-only torch install also works. |
 | Python | 3.10, no torch / pettingzoo / mujoco | One venv for training (`.venv-train`). ROS nodes use the system Python plus `onnxruntime`. |
-| **Disk** | **11 GB free (92% full)** | **Blocker.** ROS desktop, Nav2, TB3 and Gazebo need about 4 GB. CUDA torch needs about 5 GB, CPU torch about 1 GB. Free 15–20 GB first, or install CPU torch. |
+| Disk | 13 GB free after cleanup | Enough for ROS (~4 GB). Install CPU torch first; CUDA torch only if training is too slow. |
+| ROS apt | packages.ros.org TLS cert currently wrong (served `*.osuosl.org`) | Use `http://` in `ros2.sources`; apt still verifies GPG signatures. |
 
 ## Repository layout (target)
 
@@ -30,15 +49,15 @@ navRl/
 │   │   ├── env.py          # Phase 2: PettingZoo ParallelEnv + batched core
 │   │   ├── lidar.py        # Phase 2: vectorized raycast
 │   │   └── mppi_surrogate.py  # Phase 2: calibrated MPPI surrogate
-│   ├── baselines.py        # [done] B0 / B1 / B2 (priority yield + wait zones)
+│   ├── baselines.py        # [done] B0, B1 (tuned), B2 (priority yield), B3 (virtual traffic lights)
 │   ├── metrics.py          # [done] shared metrics (2D + rosbag)
 │   └── marl/               # Phase 2: spec.py, MAPPO, ablations, ONNX export
-├── scripts/                # run_2d_baselines.py, debug_plot.py
+├── scripts/                # run_2d_baselines.py, tune_b1.py, calibrate_pass_width.py, debug_plot.py
 ├── tests/
 ├── ros2_ws/src/
 │   ├── fleet_msgs/         # AgentState.msg
 │   ├── fleet_scenarios/    # worlds, maps, multi-robot launch, Nav2 param sets (B0/B1)
-│   ├── fleet_baselines/    # B2 rule-based priority-yield node
+│   ├── fleet_baselines/    # B2/B3 rule-based coordinators (the package's default mode)
 │   ├── marl_coordinator/   # ONNX inference node + watchdog
 │   └── fleet_bt_nodes/     # BT plugins: YieldWait, BackOff, RequestReplan, condition node
 ├── eval/                   # rosbag → log arrays → navrl.metrics
@@ -71,7 +90,7 @@ mismatched feature encoding, which is the most common silent bug in this kind of
 
 Order adjusted to get the go/no-go signal early and cheaply:
 
-### 1a. Quick 2D pre-check (week 1, in parallel with Gazebo setup)
+### 1a. Quick 2D pre-check (week 1, in parallel with Gazebo setup) **[DONE, verdict GO, docs/phase1a_results.md]**
 - Build a minimal `sim2d` with diff-drive, the 5 maps, and a pure-pursuit-plus-obstacle-slowdown controller
   (not full MPPI yet).
 - Implement B2 (ID-based right-of-way + wait zones) in 2D.
@@ -96,7 +115,11 @@ Order adjusted to get the go/no-go signal early and cheaply:
 - B0: default Nav2 MPPI params.
 - B1: hand-tuned params, using a small grid search per scenario family.
 - B2: `fleet_baselines` node that reads `/fleet/agent_state` and pauses or resumes navigation by
-  ID priority inside conflict zones.
+  ID priority inside conflict zones. **[2D done]** Uses a passage-width map, a narrow threshold
+  calibrated to the controller (1.1 m) and platooning.
+- B3: Virtual Traffic Lights (Gupta et al. 2025), a central zone-reservation arbiter. **[2D done]**
+- B4 (optional, strong): Shifted Yielding Areas (He, Pan, Manocha, ICRA 2023), a decentralized
+  rule that moves the conflict point into open areas.
 - At least 10 seeds × 5 scenarios × {2, 3, 4} robots.
 
 ### 1e. Literature note
@@ -127,9 +150,11 @@ Order adjusted to get the go/no-go signal early and cheaply:
 5. **Ablations** A1 (IPPO, no neighbours), A2 (discrete only), A3 (params only) share the code path
    and are switched with config flags.
 6. **Domain randomization:** sensor noise, 50–300 ms latency, neighbour-message dropout, speed limits.
-7. Evaluate in 2D against B0–B2 with the shared metrics.
+7. Evaluate in 2D against B0–B3 with the shared metrics.
+8. Generalization: normalize observations by robot radius and max speed; randomize robot size and speed
+   during training (TB3 burger → waffle-sized).
 
-**Exit:** the full model beats B2 on deadlock rate in 2D at 4 robots, and beats A1.
+**Exit:** the full model beats the best of B2/B3 on deadlock rate in 2D at 4 robots, and beats A1.
 
 ---
 
@@ -143,8 +168,11 @@ Order adjusted to get the go/no-go signal early and cheaply:
    - sends discrete actions to the BT through a topic or blackboard
 3. `fleet_bt_nodes`: C++ BT plugins plus a modified `navigate_w_replanning` BT XML containing
    YieldWait, BackOff and RequestReplan branches.
-4. Watchdog: if inference is stale for more than 500 ms, restore the default params and hand over to the B2 logic.
-5. Sim-to-sim: run the Phase 1 scenarios in Gazebo. If performance degrades, go back to Phase 2, step 2.
+4. Watchdog: if inference is stale for more than 500 ms, restore the default params and hand over to the
+   rule-based coordinator (which is also the package's default mode).
+5. Package hygiene for adoption: C++ BT plugins, YAML params, lifecycle nodes, CI, and a Docker image for
+   Jazzy/Kilted.
+6. Sim-to-sim: run the Phase 1 scenarios in Gazebo. If performance degrades, go back to Phase 2, step 2.
 
 **Exit:** the full model runs on 4 Gazebo robots across all scenarios with no new collisions compared with B0.
 
@@ -155,11 +183,14 @@ Order adjusted to get the go/no-go signal early and cheaply:
 - Batch runner: every method × scenario × ≥ 30 seeds, run overnight, then aggregate means and 95% CIs.
 - Scaling: 2/4/8 robots in 2D and 2/3/4 in Gazebo. Robustness: unseen maps, 0–50% dropout, latency, mixed fleet.
 - Interpretability plots: parameters against bottleneck width, and a timeline of yield decisions.
-- Release: README, one-command demo launch, RViz video. Write-up.
+- Release: README with a before/after GIF (plain Nav2 deadlock vs. coordinated), one-command Docker demo,
+  benchmark released as its own package, ROS Discourse announcement. Write-up.
 
 ---
 
-## Immediate next steps
-1. Free disk space and install ROS 2 Humble (needs sudo, so the user runs it).
-2. Phase 0, step 5: verify which MPPI params can be changed at runtime.
-3. Start Phase 1a (`sim2d` minimal + B2). This needs no ROS and can start right away.
+## Status / next steps (2026-11-29)
+- [x] Phase 1a: 2D sim, B0/B2/B3, metrics, sweep → GO
+- [x] Related work + positioning (`docs/related_work.md`)
+- [ ] B1 grid search (`scripts/tune_b1.py`), then 2D sweep of B0–B3 at 4 and 8 robots
+- [ ] Install ROS 2 Humble (user, http workaround) → Phase 0 smoke test + runtime-param check
+- [ ] Phase 1b: Gazebo multi-robot scenarios from the same map builders
