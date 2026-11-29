@@ -8,3 +8,4 @@ runs/
 results/
 *.onnx
 *.egg-info/
+.venv-gpu/

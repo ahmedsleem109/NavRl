@@ -168,14 +168,27 @@ class PriorityYield:
         return actions, None
 
 
+def free_gap_below(free, lab, u, v, gap_cells: int) -> bool:
+    """True if passage cores u and v are within gap_cells of each other walking through free
+    space (geodesic dilation), i.e. they form one junction rather than separate aisles."""
+    from scipy.ndimage import binary_dilation
+    reach = lab == u
+    target = lab == v
+    for _ in range(gap_cells):
+        reach = binary_dilation(reach) & free
+        if (reach & target).any():
+            return True
+    return False
+
+
 def conflict_zones(scn, robot_radius: float, pass_width: float, margin: float,
-                   min_area: float = 0.08):
+                   min_area: float = 0.08, merge_touching: bool = True, merge_gap: float = 0.7):
     """Label narrow passages (local width < pass_width) as conflict zones, padded by `margin`.
     Tiny fragments (room corners) are dropped, and padding is assigned to the nearest
     passage so neighbouring aisles stay separate zones."""
     from scipy.ndimage import distance_transform_edt, label
     cache = scn.__dict__.setdefault("_zone_cache", {})
-    key = (robot_radius, pass_width, margin, min_area)
+    key = (robot_radius, pass_width, margin, min_area, merge_touching, merge_gap)
     if key in cache:
         return cache[key]
     free = scn.clearance > robot_radius
@@ -189,6 +202,26 @@ def conflict_zones(scn, robot_radius: float, pass_width: float, margin: float,
     n = int(keep.sum())
     d, (iy, ix) = distance_transform_edt(lab == 0, return_indices=True)
     zones = np.where(free & (d * scn.res <= margin), lab[iy, ix], 0)
+    if merge_touching and n > 1:
+        # passages whose padded regions touch AND whose cores are < merge_gap apart through free
+        # space form one zone: the four arms of a junction whose centre is slightly wider than
+        # pass_width. Neighbouring shelf aisles (~1 m apart around the shelf end) stay separate.
+        parent = list(range(n + 1))
+        def find(a):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+        for a_, b_ in ((zones[:, :-1], zones[:, 1:]), (zones[:-1], zones[1:])):
+            m = (a_ > 0) & (b_ > 0) & (a_ != b_)
+            for u, v in set(zip(a_[m].tolist(), b_[m].tolist())):
+                if free_gap_below(free, lab, u, v, int(round(merge_gap / scn.res))):
+                    parent[find(u)] = find(v)
+        roots = np.array([find(k) for k in range(n + 1)])
+        uniq = {r: i for i, r in enumerate(sorted(set(roots[1:].tolist())), 1)}
+        remap2 = np.array([0] + [uniq[r] for r in roots[1:]])
+        zones, lab = remap2[zones], remap2[lab]
+        n = len(uniq)
     cache[key] = (zones, lab, n)
     return cache[key]
 
