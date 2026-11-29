@@ -1,196 +1,176 @@
-# Implementation Plan — MARL Coordination Layer for Nav2
+# Implementation Plan: Decentralized Coordination for Nav2 Fleets
 
-Companion to `RESEARCH_PLAN.md` (the research plan). This file turns each phase into concrete,
-ordered work items with deliverables and exit criteria.
+Companion to `RESEARCH_PLAN.md` (the original research idea). This file is the working plan:
+positioning, milestones, concrete tasks, exit criteria and status.
+Updated 2026-11-30 after the community review (`docs/related_work.md`, ROS Discourse threads).
 
-## Positioning (updated 2026-11-29, see `docs/related_work.md`)
+---
 
-No established decentralized multi-robot coordination package exists for Nav2. The maintainers keep
-it out of core and point to plugins. The project is therefore framed **package-first**:
+## 1. Positioning
 
-* **`nav2_fleet_coordination`**: drop-in, decentralized, with stock Nav2/MPPI left untouched.
-  A **rule-based coordinator is the default** (B2/B3) and the **learned policy is an optional
-  upgrade**. Users get value on day one; the paper claim is that the learned policy beats the rules.
-* **Standalone benchmark**: multi-robot Nav2 scenarios + metrics. No such benchmark exists, and it is
-  the most reusable piece.
-* **Headline claim**: robustness under unreliable communication and mixed fleets, plus
-  bottleneck deadlocks. This is where traffic-light / Open-RMF approaches are weakest and what
-  CoRL-MPPI (closest competitor) does not test.
-* Generalize across robots: normalize observations by robot radius and max speed, and train across
-  robot sizes, so users need **no retraining**.
-* Distros: develop on Humble (this laptop), and support **Jazzy and Kilted through Docker**. Investigate
-  feeding blocked edges to Kilted's `nav2_route` ReroutingService.
+**One line:** a drop-in, decentralized coordination layer for Nav2 fleets. It runs on every robot,
+needs no central server, keeps stock Nav2/MPPI unchanged, and resolves deadlocks and congestion at
+bottlenecks.
 
-## Machine & stack decisions
+### Why decentralized (and how it relates to centralized systems)
+The community's organized effort (Open-RMF Next-Gen, GSoC 2026; Interoperability SIG Feb 2026) is
+**centralized**: a central path server plans for all robots, and Nav2 follows locally. Nobody is building
+the decentralized, drop-in option. Nav2 core has no multi-robot coordination, and its maintainers point
+to plugins.
 
-Checked on this laptop (2026-11-29):
+| Setting | Role of this project |
+|---|---|
+| **No central system** (labs, hospitals, small warehouses, research fleets, 2–15 robots) | The complete coordination solution: install on each robot, no nav-graph drawing, no fleet adapters, no server |
+| **With a central system** (Open-RMF) | The **local layer** that resolves what the central plan cannot (people, delays, robots falling behind) without a "global stop", and the **fallback** when the server or WiFi is unreachable |
 
-| Item | Found | Decision |
+**Benefits we must demonstrate, not just claim:**
+1. No single point of failure (server crash ≠ fleet stop)
+2. Graceful degradation with message loss and latency (WiFi dead zones)
+3. Near-zero setup (no annotated route graph)
+4. Mixed fleets and gradual roll-out (works next to robots that don't run it)
+5. Fast local reaction (no server round-trip)
+
+**What we concede:** centralized MAPF gives near-optimal plans and provable deadlock-freedom when
+infrastructure and communication are reliable. Large single-vendor warehouses should use it. We
+position as complementary, not as a replacement.
+
+### Deliverables, in order of community value
+1. **Benchmark** (`fleet_scenarios`): multi-robot Nav2 scenarios, metrics and baseline numbers. None
+   exists. It is neutral ground, so we also offer it to Open-RMF Next-Gen / pycoordination to evaluate
+   their planners.
+2. **Rule-based coordinator** (`fleet_coordination`): priority yielding (decentralized default) and
+   zone reservation (centralized comparison / option). Useful on day one.
+3. **Learned policy** (optional upgrade): adapts coordination decisions **and** bounded MPPI
+   parameters to width and density. This is the research contribution and the paper.
+
+### Evidence so far that the learned policy has room to help
+* No single rule wins in 2D: priority yielding (B2t) is best in narrow passages, while tuned Nav2
+  without coordination (B1) is best in wider ones. The right behaviour depends on the situation, which is
+  the case for an adaptive policy (`docs/baselines_2d_results.md`).
+* At 8 robots every baseline deadlocks in corridor / intersection / lifelong.
+* MPPI weights and the speed limit can be changed at runtime in Humble (`docs/phase0_findings.md`).
+
+---
+
+## 2. Milestones
+
+### Milestone 1: Benchmark v0.1 (≈ 2 weeks)
+**Goal:** a reproducible multi-robot Nav2 benchmark that shows the problem in real Nav2.
+
+| # | Task | Status |
 |---|---|---|
-| OS | Ubuntu 22.04.5 | **ROS 2 Humble** (Jazzy needs 24.04) |
-| Simulator | none installed | **Gazebo Classic 11**: it is what `nav2_bringup` and `turtlebot3_gazebo` ship with on Humble. It is EOL, but it has the fewest integration problems. Move to Gazebo Fortress only if Classic blocks us. |
-| Controller | — | `nav2_mppi_controller` (shipped in Humble) |
-| CPU / RAM | 16 threads / 15 GB | Gazebo capped at 4 robots, headless. Training env runs on vectorized NumPy. |
-| GPU | RTX 3060 Laptop, 6 GB | Enough for MAPPO, which is small MLPs. A CPU-only torch install also works. |
-| Python | 3.10, no torch / pettingzoo / mujoco | One venv for training (`.venv-train`). ROS nodes use the system Python plus `onnxruntime`. |
-| Disk | 13 GB free after cleanup | Enough for ROS (~4 GB). Install CPU torch first; CUDA torch only if training is too slow. |
-| ROS apt | packages.ros.org TLS cert currently wrong (served `*.osuosl.org`) | Use `http://` in `ros2.sources`; apt still verifies GPG signatures. |
+| 1.1 | 2D sim, 5 scenarios, shared metrics, B0–B3 baselines | **done** |
+| 1.2 | Export scenarios → Gazebo worlds, Nav2 maps and task files (same geometry and tasks as 2D) | **done** |
+| 1.3 | `fleet_scenarios` ROS package: N namespaced waffles, one Nav2+MPPI stack each, ground-truth localization | **done**, needs validation |
+| 1.4 | Episode script + analyzer (`gz_episode.sh`, `gz_analyze.py`) | **done** |
+| 1.5 | **Validation**: valid 2/3/4-robot runs with no CPU starvation; profile the CPU; reduce the per-robot Nav2 cost if needed (identical for all methods) | next |
+| 1.6 | **Checkpoint 1**: B0 vs B1 in Gazebo, corridor / intersection / aisles, 3–4 robots, ≥ 10 seeds. Does real Nav2 deadlock? | |
+| 1.7 | Lifelong mode in Gazebo (goal sequences in task files) | |
+| 1.8 | README, deadlock GIF, results table → public GitHub repo | |
 
-## Repository layout (target)
+**Gate (Checkpoint 1):** if real Nav2 barely deadlocks at 3–4 robots, make the scenarios harder
+(narrower / denser) or refocus on throughput **before** investing in Milestones 2–3.
+
+### Milestone 2: Coordinator v0.1 (≈ 2–3 weeks)
+**Goal:** the rule-based coordinator working with unmodified Nav2, and the first community announcement.
+
+| # | Task |
+|---|---|
+| 2.1 | `fleet_msgs/AgentState.msg` (pose, velocity, path-ahead summary, action, stamp) and a `/fleet/agent_state` publisher per robot |
+| 2.2 | `fleet_coordination` node per robot: B2 priority yielding (decentralized). Actuation: pause/resume via `speed_limit` + BT, back-off |
+| 2.3 | B3 zone-reservation arbiter as an optional central mode (comparison and option) |
+| 2.4 | BT plugins (C++): `YieldWait`, `BackOff`, `RequestReplan` + an example BT XML |
+| 2.5 | Gazebo results: B2/B3 vs B0/B1 on the benchmark |
+| 2.6 | Robustness hooks: message dropout / latency injection, and robots that don't run the coordinator (mixed fleet) |
+| 2.7 | Docker image for Jazzy/Kilted, CI, docs |
+| 2.8 | **Announce** on ROS Discourse (Navigation + Open-RMF General): benchmark, coordinator, and an invitation to the Open-RMF Next-Gen / pycoordination authors to evaluate on the benchmark. Ask Nav2 maintainers which plugin interface they prefer (BT nodes, `speed_limit`, Route Server ReroutingService). |
+
+### Milestone 3: Learned policy + paper (≈ 6–8 weeks)
+**Goal:** an optional learned coordinator that matches or beats the best rule in every regime and
+degrades gracefully under bad communication.
+
+| # | Task |
+|---|---|
+| 3.1 | **GPU-batched 2D env** in PyTorch (`.venv-gpu`, RTX 3060): E envs × N robots stepped in parallel; same maps, planner fields and metrics as sim2d. Target ≫ 20k agent-steps/s |
+| 3.2 | MPPI surrogate with Nav2 critic names; calibrate against Gazebo logs from Milestone 1 (time-to-goal, path deviation). Align the robot model to waffle (r = 0.22) |
+| 3.3 | `marl/spec.py`: obs (own state, lidar bins, K=3 neighbours, passage width ahead, stall time), all **normalized by robot radius and max speed**; hybrid action (PROCEED/YIELD/BACK_OFF/REPLAN + bounded speed and critic weights); team reward (progress, goal, collision, deadlock, jerk/param-change). Shared by the env and the ROS node |
+| 3.4 | MAPPO (single file, parameter sharing, centralized critic); curriculum 2 → 4 → 8 robots, wide → narrow |
+| 3.5 | Domain randomization: robot size/speed, sensor noise, 50–300 ms latency, 0–50 % message dropout, non-cooperative robots |
+| 3.6 | Ablations: A1 no-neighbour IPPO, A2 discrete only, A3 params only |
+| 3.7 | Optional: MuJoCo (mjlab env, MuJoCo Warp) dynamics check: slip/acceleration randomization between 2D and Gazebo |
+| 3.8 | ONNX export → `fleet_coordination` learned mode (onnxruntime, 5 Hz) with a watchdog falling back to the rule-based mode |
+| 3.9 | Gazebo evaluation: all methods × scenarios × ≥ 30 seeds, 95 % CIs; robustness (dropout, latency, mixed fleet, unseen maps); interpretability plots |
+| 3.10 | Paper / thesis chapter; release v1.0 |
+
+**Exit (2D first, then Gazebo):**
+1. Deadlock rate ≥ 50 % lower than the **best** rule-based baseline at 4 robots in narrow scenarios
+2. Throughput ≥ 15 % higher than the best of B1/B2t/B3t in lifelong mode
+3. No increase in collisions or min-separation violations vs B0
+4. Beats A1 (no neighbour information), so the multi-agent part matters
+5. With ≥ 20 % message dropout it still beats the zone-reservation arbiter, which is the decentralization claim
+
+If 1–2 fail, Milestones 1–2 still stand on their own; publish them as a benchmark/tool paper.
+
+---
+
+## 3. Baselines
+
+| ID | Description | Where |
+|---|---|---|
+| B0 | Default Nav2 (MPPI defaults) | 2D, Gazebo |
+| B1 | Tuned controller params (grid search, held-out seeds) | 2D done; Gazebo: tune MPPI weights similarly |
+| B2 / B2t | Priority yielding: passage-width map, threshold calibrated to the controller, platooning (decentralized). B2t = on B1 params | 2D done |
+| B3 / B3t | Virtual traffic lights (Gupta et al. 2025): central zone-reservation arbiter, FIFO + same-direction sharing | 2D done |
+| B4 | Shifted Yielding Areas (He, Pan, Manocha, ICRA 2023), decentralized (optional, strong) | — |
+| ext. | Open-RMF Next-Gen / pycoordination, if their authors want to run on the benchmark | — |
+
+---
+
+## 4. Machine & stack
+
+| Item | Decision |
+|---|---|
+| OS / ROS | Ubuntu 22.04 → **ROS 2 Humble** (installed). Jazzy/Kilted via Docker for release |
+| Simulator | **Gazebo Classic 11**, headless, ≤ 4 robots, `GAZEBO_MODEL_DATABASE_URI=""`. CPU-bound by design (physics + Nav2 MPPI); the GPU does not help here |
+| Controller | `nav2_mppi_controller`; params in `ros2_ws/src/fleet_scenarios/params/nav2_mppi.yaml` (global costmap static-only for multi-robot) |
+| Robot | TB3 **waffle** in Gazebo (r = 0.22 m, depth camera removed, ground-truth odometry). sim2d uses burger: align in 3.2 |
+| Python | `.venv-train` (py3.10, CPU: sim2d, baselines, sweeps); `.venv-gpu` (py3.11, torch 2.9.1+cu129 hard-linked from mjlab: training) |
+| GPU | RTX 3060 6 GB: batched env + MAPPO (Milestone 3). Not for Gazebo/Nav2 |
+| MuJoCo | Optional dynamics check (3.7), available in the mjlab venv |
+| Disk | ~8–9 GB free: watch rosbag/log sizes; keep logs as compressed npz |
+| ROS apt | packages.ros.org TLS cert wrong (`*.osuosl.org`): `http://` in `ros2.sources` (GPG still verified) |
+| Rule | Never run heavy 2D sweeps while Gazebo runs (CPU starvation invalidates episodes) |
+
+## 5. Repository layout
 
 ```
 navRl/
-├── navrl/                  # pip-installable Python package (pyproject.toml), no ROS deps
-│   ├── sim2d/
-│   │   ├── maps.py         # [done] 5 width-parameterized scenarios + PGM/YAML export
-│   │   ├── planner.py      # [done] Dijkstra on inflated grid (NavFn-like), geodesic field
-│   │   ├── controller.py   # [done] sampling controller w/ MPPI critic names + collision monitor
-│   │   ├── world.py        # [done] multi-robot sim, Nav2-like BT recovery, coordinator API
-│   │   ├── env.py          # Phase 2: PettingZoo ParallelEnv + batched core
-│   │   ├── lidar.py        # Phase 2: vectorized raycast
-│   │   └── mppi_surrogate.py  # Phase 2: calibrated MPPI surrogate
-│   ├── baselines.py        # [done] B0, B1 (tuned), B2 (priority yield), B3 (virtual traffic lights)
-│   ├── metrics.py          # [done] shared metrics (2D + rosbag)
-│   └── marl/               # Phase 2: spec.py, MAPPO, ablations, ONNX export
-├── scripts/                # run_2d_baselines.py, tune_b1.py, calibrate_pass_width.py, debug_plot.py
-├── tests/
+├── navrl/                    # Python package (no ROS deps)
+│   ├── sim2d/                # maps, planner, controller, world (done); torch batched env (M3)
+│   ├── baselines.py          # B0–B3 (done)
+│   ├── metrics.py            # shared metrics (done)
+│   ├── export_gazebo.py      # 2D scenarios → worlds/maps/tasks (done)
+│   └── marl/                 # spec, MAPPO, ONNX export (M3)
 ├── ros2_ws/src/
-│   ├── fleet_msgs/         # AgentState.msg
-│   ├── fleet_scenarios/    # worlds, maps, multi-robot launch, Nav2 param sets (B0/B1)
-│   ├── fleet_baselines/    # B2/B3 rule-based coordinators (the package's default mode)
-│   ├── marl_coordinator/   # ONNX inference node + watchdog
-│   └── fleet_bt_nodes/     # BT plugins: YieldWait, BackOff, RequestReplan, condition node
-├── eval/                   # rosbag → log arrays → navrl.metrics
-└── docs/related_work.md
+│   ├── fleet_scenarios/      # benchmark: worlds, maps, tasks, launch, runner (M1)
+│   ├── fleet_msgs/           # AgentState (M2)
+│   ├── fleet_coordination/   # rule-based + learned coordinator nodes (M2/M3)
+│   └── fleet_bt_nodes/       # C++ BT plugins (M2)
+├── scripts/                  # sweeps, tuning, Gazebo episode/analyze
+├── tests/
+└── docs/                     # related work, phase results, findings
 ```
 
-Key design choice: **observation, action and reward are defined once** (`marl/spec.py`), and
-`sim2d` and `marl_coordinator` both import that spec. This prevents sim-to-sim drift caused by
-mismatched feature encoding, which is the most common silent bug in this kind of project.
+Key design rule: observation, action and reward are defined once (`navrl/marl/spec.py`) and imported
+by both the training env and the ROS node, so features cannot drift between sim and Nav2.
 
 ---
 
-## Phase 0: Setup (2–3 days)
-
-1. Free disk space (target ≥ 25 GB free).
-2. Install ROS 2 Humble: `ros-humble-desktop`, `ros-humble-navigation2`, `ros-humble-nav2-bringup`,
-   `ros-humble-turtlebot3*`, `ros-humble-gazebo-ros-pkgs`, `python3-colcon-common-extensions`.
-3. Smoke test: one TB3 running Nav2 + MPPI in the stock world, headless, reaching a goal sent from the CLI.
-4. `git init`, `.gitignore`, and the training venv (`numpy`, `torch`, `pettingzoo`, `gymnasium`, `onnx`, `onnxruntime`, `matplotlib`, `pandas`).
-5. **Verify before designing around it:** on Humble, list which MPPI parameters accept runtime updates
-   (`ros2 param set /controller_server FollowPath.<critic>.cost_weight ...` and confirm the behaviour
-   changes), and confirm that `controller_server` listens on `speed_limit`. The results decide the
-   continuous action set.
-
-**Exit:** a single robot navigates with MPPI, and we have a written list of the MPPI params that can be changed at runtime.
-
----
-
-## Phase 1: Baselines & failure analysis (weeks 1–3)
-
-Order adjusted to get the go/no-go signal early and cheaply:
-
-### 1a. Quick 2D pre-check (week 1, in parallel with Gazebo setup) **[DONE, verdict GO, docs/phase1a_results.md]**
-- Build a minimal `sim2d` with diff-drive, the 5 maps, and a pure-pursuit-plus-obstacle-slowdown controller
-  (not full MPPI yet).
-- Implement B2 (ID-based right-of-way + wait zones) in 2D.
-- Measure B2's deadlock rate at 4 and 8 robots across corridor and doorway widths.
-- **Why:** this gives an early read on the go/no-go question before weeks of Gazebo work, and this
-  code becomes the base of Phase 2 anyway.
-
-### 1b. Gazebo multi-robot (weeks 1–2)
-- `fleet_scenarios`: N namespaced TB3s (`/robot_i`), one Nav2 stack each, using the same static map. Start
-  with AMCL per robot, or skip localization with ground-truth odom → map TF to save CPU. **Use
-  ground truth initially**, because localization noise is not what we are studying.
-- 5 parameterized worlds (generated from templates by width, so 2D and Gazebo maps come from the same source).
-- Scenario runner: spawns robots, sends goals (single-shot or lifelong random), records a rosbag, then tears down.
-  It must be scriptable so runs can be batched overnight.
-
-### 1c. Metrics (week 2)
-- `eval/`: rosbag → per-run CSV with success, deadlock (no progress for T s while within d of
-  another robot), makespan, goals/hour, min separation, collisions, and jerk.
-- The 2D env reports the same metrics through the same functions.
-
-### 1d. Baselines (week 3)
-- B0: default Nav2 MPPI params.
-- B1: hand-tuned params, using a small grid search per scenario family.
-- B2: `fleet_baselines` node that reads `/fleet/agent_state` and pauses or resumes navigation by
-  ID priority inside conflict zones. **[2D done]** Uses a passage-width map, a narrow threshold
-  calibrated to the controller (1.1 m) and platooning.
-- B3: Virtual Traffic Lights (Gupta et al. 2025), a central zone-reservation arbiter. **[2D done]**
-- B4 (optional, strong): Shifted Yielding Areas (He, Pan, Manocha, ICRA 2023), a decentralized
-  rule that moves the conflict point into open areas.
-- At least 10 seeds × 5 scenarios × {2, 3, 4} robots.
-
-### 1e. Literature note
-- `docs/related_work.md`, one page, covering the papers listed in the research plan.
-
-**Go/no-go gate:** if B2 gets under ~2% deadlocks with good throughput at 4 robots, tighten the scenarios
-(narrower, denser, lifelong) until it clearly fails, or shift the focus to throughput.
-**Deliverable:** a baseline results table plus 3–4 recorded failure cases.
-
----
-
-## Phase 2: Fast env & MARL (weeks 4–8)
-
-1. **Vectorize `sim2d`** (week 4): batch the env core over E environments × N robots in NumPy,
-   wrap it in the PettingZoo Parallel API. Target ≥ 20k agent-steps/s on CPU.
-2. **MPPI surrogate** (week 5): sampled trajectories, with the same critic set as the Nav2 config
-   (Goal, PathAlign, PathFollow, Obstacles/Cost, Constraint) and the same parameter names.
-   Calibrate it against the Phase 1 logs by fitting a small set of scale factors so that time-to-goal
-   and path deviation match on single-robot runs.
-   *Cost:* MPPI per step is expensive. Keep sample counts low (e.g. 64 × 20) and run the surrogate
-   at the controller rate with the policy acting every k steps.
-3. **`marl/spec.py`**: observation layout (own state, 16–32 lidar bins, K=3 neighbours, bottleneck
-   width, stall time), hybrid action (4-way categorical plus a bounded Gaussian squashed into safe
-   ranges), and reward terms with their weights.
-4. **MAPPO** (weeks 6–7): single-file implementation (easier to debug than BenchMARL for a
-   hybrid action space). Shared actor, centralized critic over all agents' observations.
-   Curriculum: 2 → 4 → 8 robots, wide → narrow.
-5. **Ablations** A1 (IPPO, no neighbours), A2 (discrete only), A3 (params only) share the code path
-   and are switched with config flags.
-6. **Domain randomization:** sensor noise, 50–300 ms latency, neighbour-message dropout, speed limits.
-7. Evaluate in 2D against B0–B3 with the shared metrics.
-8. Generalization: normalize observations by robot radius and max speed; randomize robot size and speed
-   during training (TB3 burger → waffle-sized).
-
-**Exit:** the full model beats the best of B2/B3 on deadlock rate in 2D at 4 robots, and beats A1.
-
----
-
-## Phase 3: Nav2 integration (weeks 9–12)
-
-1. `fleet_msgs/AgentState.msg`: pose, velocity, path heading, last action, stamp.
-2. `marl_coordinator` (Python, onnxruntime): builds the observation from TF, scan, plan and
-   `/fleet/agent_state` **using `marl/spec.py`**, runs inference at 5 Hz, then:
-   - publishes speed on `speed_limit`
-   - sets MPPI critic weights through an async parameter client, rate-limited and applied only when the change exceeds a threshold
-   - sends discrete actions to the BT through a topic or blackboard
-3. `fleet_bt_nodes`: C++ BT plugins plus a modified `navigate_w_replanning` BT XML containing
-   YieldWait, BackOff and RequestReplan branches.
-4. Watchdog: if inference is stale for more than 500 ms, restore the default params and hand over to the
-   rule-based coordinator (which is also the package's default mode).
-5. Package hygiene for adoption: C++ BT plugins, YAML params, lifecycle nodes, CI, and a Docker image for
-   Jazzy/Kilted.
-6. Sim-to-sim: run the Phase 1 scenarios in Gazebo. If performance degrades, go back to Phase 2, step 2.
-
-**Exit:** the full model runs on 4 Gazebo robots across all scenarios with no new collisions compared with B0.
-
----
-
-## Phase 4: Evaluation & release (weeks 13–16)
-
-- Batch runner: every method × scenario × ≥ 30 seeds, run overnight, then aggregate means and 95% CIs.
-- Scaling: 2/4/8 robots in 2D and 2/3/4 in Gazebo. Robustness: unseen maps, 0–50% dropout, latency, mixed fleet.
-- Interpretability plots: parameters against bottleneck width, and a timeline of yield decisions.
-- Release: README with a before/after GIF (plain Nav2 deadlock vs. coordinated), one-command Docker demo,
-  benchmark released as its own package, ROS Discourse announcement. Write-up.
-
----
-
-## Status / next steps (2026-11-29)
-- [x] Phase 1a: 2D sim, B0/B2/B3, metrics, sweep → GO
-- [x] Related work + positioning (`docs/related_work.md`)
-- [ ] B1 grid search (`scripts/tune_b1.py`), then 2D sweep of B0–B3 at 4 and 8 robots
-- [ ] Install ROS 2 Humble (user, http workaround) → Phase 0 smoke test + runtime-param check
-- [ ] Phase 1b: Gazebo multi-robot scenarios from the same map builders
+## 6. Status log
+- 2026-11-29: Phase 1a 2D pre-check, verdict GO (`docs/phase1a_results.md`)
+- 2026-11-29: related work and community landscape (`docs/related_work.md`)
+- 2026-11-29: Phase 0 on ROS Humble: MPPI runtime params verified (`docs/phase0_findings.md`)
+- 2026-11-29: B1 tuning; B2 strengthened; B3 added; full 2D baseline sweep (`docs/baselines_2d_results.md`)
+- 2026-11-29: Gazebo benchmark package built (Milestone 1.2–1.4); first run invalid due to CPU contention
+- 2026-11-30: repositioned as decentralized and complementary to Open-RMF; plan restructured into 3 milestones
+- **Next:** Milestone 1.5 (Gazebo validation + CPU profile), then 1.6 (Checkpoint 1)

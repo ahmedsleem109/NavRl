@@ -20,7 +20,24 @@
 | Müller, MARL for deadlock handling ([2511.07071](https://arxiv.org/abs/2511.07071)); RL-MAPF hybrid ([2511.22685](https://arxiv.org/abs/2511.22685)); Social Mini-Games ([2508.13459](https://arxiv.org/abs/2508.13459)) | MARL / hybrid deadlock resolution, not Nav2-native. | Cite; differentiate on Nav2 integration and parameter adaptation. |
 | SRL-MPC ([2608.21175](https://arxiv.org/abs/2608.21175)) | RL outputs bounded increments to MPC weights and the safety distance online. | Analogous action design (bounded parameter changes). |
 
+## Community activity (ROS Discourse, checked 2026-11-30)
+* **Open-RMF Next-Gen** (GSoC 2026): a *centralized* path server (PiBT) plans for all robots, and Nav2
+  follows locally; replans after 300 ms of blockage. Prototype in Rust.
+  [thread](https://discourse.openrobotics.org/t/next-gen-open-rmf-traffic-management/57646)
+* **Interoperability SIG, Feb 2026**: heterogeneous MAPF + "safety bubbles" so Nav2 can manoeuvre
+  locally without a "global stop". No code.
+  [thread](https://discourse.openrobotics.org/t/interoperability-special-interest-group-5-february-2026-making-multi-agent-path-finding-real-world-ready/52263)
+* **pycoordination** (July 2026): Python port of coordination_oru (precedence constraints over
+  trajectory envelopes); no Nav2 integration, GPL-3.0, no replies.
+  [thread](https://discourse.openrobotics.org/t/multi-robot-coordination-package-python-port-of-orebro-universitys-coordination-oru/56705)
+* Many hobby repos reinvent ad-hoc yielding / timed release for head-on Nav2 deadlocks.
+* **Takeaway:** organized effort is centralized; nobody builds the decentralized drop-in layer.
+  Demand is real but quiet (0–1 replies per thread), so a working demo matters more than an
+  announcement.
+
 ## Positioning (what is defensible)
+0. Complementary to Open-RMF: the whole solution where no central system exists, and the local
+   layer + fallback where one does.
 1. Drop-in and decentralized: stock Nav2 and MPPI stay unchanged, and the policy only touches bounded params and BT actions.
 2. Bottleneck deadlocks, which CoRL-MPPI does not test.
 3. Robust to unreliable communication and mixed fleets, which is where centralized, traffic-light and RMF approaches are weakest.
