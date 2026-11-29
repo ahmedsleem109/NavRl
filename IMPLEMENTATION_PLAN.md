@@ -160,6 +160,7 @@ Default proposal: coordinator node + BT v4 nodes + `speed_limit`.
 | MuJoCo | Optional dynamics check (3.7), available in the mjlab venv |
 | Disk | 13 GB free (2026-11-30, after archiving `~/so101_work` to the external drive: `~/so101_work.MOVED.txt`). The Jazzy image needs ~3–5 GB. Keep logs as compressed npz. Moving `~/venvs/mjlab-1.2` frees only ~0.7 GB (8.4 GB is hard-linked into `.venv-gpu`) |
 | ROS apt | packages.ros.org TLS cert wrong (`*.osuosl.org`): `http://` in `ros2.sources` (GPG still verified) |
+| DDS | **Cyclone DDS** (`ros-humble-rmw-cyclonedds-cpp`) for multi-robot Gazebo runs: Fast DDS drops lifecycle service replies during multi-robot Nav2 bring-up and hangs it (observed 2026-11-30) |
 | Rule | Never run heavy 2D sweeps while Gazebo runs (CPU starvation invalidates episodes) |
 
 ## 5. Repository layout
