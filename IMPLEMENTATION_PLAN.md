@@ -67,23 +67,27 @@ position as complementary, not as a replacement.
 | 1.6 | **Checkpoint 1**: B0 vs B1 in Gazebo, corridor / intersection / aisles, 3–4 robots, ≥ 10 seeds. Does real Nav2 deadlock? | |
 | 1.7 | Lifelong mode in Gazebo (goal sequences in task files) | |
 | 1.8 | README, deadlock GIF, results table → public GitHub repo | |
+| 1.9 | **Design note on ROS Discourse (RFC, before building the plugin)**: benchmark evidence (GIF + numbers), proposed interface (§2.5), and questions to Nav2 maintainers: which integration point would they accept? Invite Open-RMF Next-Gen / pycoordination authors to use the benchmark | |
 
 **Gate (Checkpoint 1):** if real Nav2 barely deadlocks at 3–4 robots, make the scenarios harder
 (narrower / denser) or refocus on throughput **before** investing in Milestones 2–3.
 
-### Milestone 2: Coordinator v0.1 (≈ 2–3 weeks)
-**Goal:** the rule-based coordinator working with unmodified Nav2, and the first community announcement.
+### Milestone 2: Coordinator plugin v0.1 (≈ 3 weeks)
+**Goal:** the rule-based coordinator working with unmodified Nav2 on **Jazzy/Kilted**, built so the same
+logic runs in sim2d, unit tests and ROS.
 
 | # | Task |
 |---|---|
-| 2.1 | `fleet_msgs/AgentState.msg` (pose, velocity, path-ahead summary, action, stamp) and a `/fleet/agent_state` publisher per robot |
-| 2.2 | `fleet_coordination` node per robot: B2 priority yielding (decentralized). Actuation: pause/resume via `speed_limit` + BT, back-off |
-| 2.3 | B3 zone-reservation arbiter as an optional central mode (comparison and option) |
-| 2.4 | BT plugins (C++): `YieldWait`, `BackOff`, `RequestReplan` + an example BT XML |
-| 2.5 | Gazebo results: B2/B3 vs B0/B1 on the benchmark |
-| 2.6 | Robustness hooks: message dropout / latency injection, and robots that don't run the coordinator (mixed fleet) |
-| 2.7 | Docker image for Jazzy/Kilted, CI, docs |
-| 2.8 | **Announce** on ROS Discourse (Navigation + Open-RMF General): benchmark, coordinator, and an invitation to the Open-RMF Next-Gen / pycoordination authors to evaluate on the benchmark. Ask Nav2 maintainers which plugin interface they prefer (BT nodes, `speed_limit`, Route Server ReroutingService). |
+| 2.1 | **ROS-independent core library** `fleet_coordination_core`: refactor B2 (priority yield) and B3 (zone reservation) into pure functions/classes, with inputs = own state + neighbour `AgentState`s + passage-width/zone map, output = action. sim2d's coordinators become thin wrappers around it (identical code in 2D, tests and ROS) |
+| 2.2 | Unit tests for the core (head-on, crossing, platoon, dropout, stale neighbours) |
+| 2.3 | **Jazzy dev container** (Docker: ros:jazzy + Nav2 + Gazebo Harmonic, ~3–5 GB). The plugin is developed against Jazzy from day one; Humble support is a back-port if cheap |
+| 2.4 | `fleet_msgs/AgentState.msg` (pose, velocity, path-ahead summary, action, stamp) + per-robot publisher |
+| 2.5 | `fleet_coordination` node per robot (thin adapter over the core): decentralized priority yield by default; zone reservation as an optional central mode |
+| 2.6 | **Nav2 integration (interface chosen with maintainer feedback from 1.9)**: BT.CPP **v4** nodes (`WaitForRightOfWay` condition, `BackOff` action) + example BT XML; `speed_limit` for slow-down. Note: `speed_limit = 0` means *no limit* in Nav2, so pausing must go through the BT (verify) |
+| 2.7 | CI: unit tests + Nav2 **loopback-simulator** integration tests (Jazzy+, no physics) on every commit |
+| 2.8 | Robustness hooks: message dropout / latency injection; robots without the coordinator (mixed fleet) |
+| 2.9 | Gazebo (Harmonic) results on the benchmark: coordinator vs B0/B1 |
+| 2.10 | Docs, release v0.1, **announce** on ROS Discourse (Navigation + Open-RMF General) |
 
 ### Milestone 3: Learned policy + paper (≈ 6–8 weeks)
 **Goal:** an optional learned coordinator that matches or beats the best rule in every regime and
@@ -98,7 +102,7 @@ degrades gracefully under bad communication.
 | 3.5 | Domain randomization: robot size/speed, sensor noise, 50–300 ms latency, 0–50 % message dropout, non-cooperative robots |
 | 3.6 | Ablations: A1 no-neighbour IPPO, A2 discrete only, A3 params only |
 | 3.7 | Optional: MuJoCo (mjlab env, MuJoCo Warp) dynamics check: slip/acceleration randomization between 2D and Gazebo |
-| 3.8 | ONNX export → `fleet_coordination` learned mode (onnxruntime, 5 Hz) with a watchdog falling back to the rule-based mode |
+| 3.8 | ONNX export → learned mode **behind the same core interface** (onnxruntime, 5 Hz), with a watchdog falling back to the rule-based mode |
 | 3.9 | Gazebo evaluation: all methods × scenarios × ≥ 30 seeds, 95 % CIs; robustness (dropout, latency, mixed fleet, unseen maps); interpretability plots |
 | 3.10 | Paper / thesis chapter; release v1.0 |
 
@@ -110,6 +114,23 @@ degrades gracefully under bad communication.
 5. With ≥ 20 % message dropout it still beats the zone-reservation arbiter, which is the decentralization claim
 
 If 1–2 fail, Milestones 1–2 still stand on their own; publish them as a benchmark/tool paper.
+
+### 2.5 Plugin integration options (decide with maintainers in 1.9)
+| Integration point | Good for | Cost |
+|---|---|---|
+| External node + `speed_limit` | Slow-down | Easiest, all distros; cannot pause (0 = no limit) |
+| **BT condition/action nodes** | Yield / wait / back off | Idiomatic; users add nodes to their BT XML. BT.CPP v3 (Humble) ≠ v4 (Jazzy+) |
+| Costmap layer (others' intended paths as cost) | Planner/controller avoid reserved passages | Idiomatic, planner-agnostic (later) |
+| MPPI critic plugin | Smooth "don't enter a held passage" | MPPI-only (later) |
+| Route Server operation | Route-graph users | Kilted+ only (later) |
+
+Default proposal: coordinator node + BT v4 nodes + `speed_limit`.
+
+### 2.6 Development workflow (test pyramid)
+1. **Unit tests** of the core library (ms) on every change
+2. **2D sim** with the same core code (seconds; hundreds of episodes; baseline sweeps)
+3. **Nav2 loopback-sim integration tests** (Jazzy+, no physics) in CI
+4. **Gazebo** only for benchmark numbers and demos (minutes per episode; never alongside heavy CPU jobs)
 
 ---
 
@@ -130,14 +151,14 @@ If 1–2 fail, Milestones 1–2 still stand on their own; publish them as a benc
 
 | Item | Decision |
 |---|---|
-| OS / ROS | Ubuntu 22.04 → **ROS 2 Humble** (installed). Jazzy/Kilted via Docker for release |
+| OS / ROS | Ubuntu 22.04 → **ROS 2 Humble** (installed) for the benchmark (Milestone 1). **The plugin is developed on Jazzy in Docker** (Milestone 2; BT.CPP v4, Gazebo Harmonic, loopback sim) |
 | Simulator | **Gazebo Classic 11**, headless, ≤ 4 robots, `GAZEBO_MODEL_DATABASE_URI=""`. CPU-bound by design (physics + Nav2 MPPI); the GPU does not help here |
 | Controller | `nav2_mppi_controller`; params in `ros2_ws/src/fleet_scenarios/params/nav2_mppi.yaml` (global costmap static-only for multi-robot) |
 | Robot | TB3 **waffle** in Gazebo (r = 0.22 m, depth camera removed, ground-truth odometry). sim2d uses burger: align in 3.2 |
 | Python | `.venv-train` (py3.10, CPU: sim2d, baselines, sweeps); `.venv-gpu` (py3.11, torch 2.9.1+cu129 hard-linked from mjlab: training) |
 | GPU | RTX 3060 6 GB: batched env + MAPPO (Milestone 3). Not for Gazebo/Nav2 |
 | MuJoCo | Optional dynamics check (3.7), available in the mjlab venv |
-| Disk | ~8–9 GB free: watch rosbag/log sizes; keep logs as compressed npz |
+| Disk | 13 GB free (2026-11-30, after archiving `~/so101_work` to the external drive: `~/so101_work.MOVED.txt`). The Jazzy image needs ~3–5 GB. Keep logs as compressed npz. Moving `~/venvs/mjlab-1.2` frees only ~0.7 GB (8.4 GB is hard-linked into `.venv-gpu`) |
 | ROS apt | packages.ros.org TLS cert wrong (`*.osuosl.org`): `http://` in `ros2.sources` (GPG still verified) |
 | Rule | Never run heavy 2D sweeps while Gazebo runs (CPU starvation invalidates episodes) |
 
@@ -147,14 +168,15 @@ If 1–2 fail, Milestones 1–2 still stand on their own; publish them as a benc
 navRl/
 ├── navrl/                    # Python package (no ROS deps)
 │   ├── sim2d/                # maps, planner, controller, world (done); torch batched env (M3)
-│   ├── baselines.py          # B0–B3 (done)
+│   ├── baselines.py          # B0–B3 (done) → wrappers over coordination core (M2.1)
+│   ├── coordination/         # ROS-independent core library: B2/B3 + learned policy interface (M2.1)
 │   ├── metrics.py            # shared metrics (done)
 │   ├── export_gazebo.py      # 2D scenarios → worlds/maps/tasks (done)
 │   └── marl/                 # spec, MAPPO, ONNX export (M3)
 ├── ros2_ws/src/
 │   ├── fleet_scenarios/      # benchmark: worlds, maps, tasks, launch, runner (M1)
 │   ├── fleet_msgs/           # AgentState (M2)
-│   ├── fleet_coordination/   # rule-based + learned coordinator nodes (M2/M3)
+│   ├── fleet_coordination/   # thin ROS node over the core library (M2/M3)
 │   └── fleet_bt_nodes/       # C++ BT plugins (M2)
 ├── scripts/                  # sweeps, tuning, Gazebo episode/analyze
 ├── tests/
@@ -173,4 +195,5 @@ by both the training env and the ROS node, so features cannot drift between sim 
 - 2026-11-29: B1 tuning; B2 strengthened; B3 added; full 2D baseline sweep (`docs/baselines_2d_results.md`)
 - 2026-11-29: Gazebo benchmark package built (Milestone 1.2–1.4); first run invalid due to CPU contention
 - 2026-11-30: repositioned as decentralized and complementary to Open-RMF; plan restructured into 3 milestones
+- 2026-11-30: plugin workflow revised: shared core library, Jazzy-first plugin (BT.CPP v4), design RFC before building, test pyramid with loopback sim; disk freed to 13 GB
 - **Next:** Milestone 1.5 (Gazebo validation + CPU profile), then 1.6 (Checkpoint 1)
