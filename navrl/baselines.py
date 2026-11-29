@@ -19,8 +19,9 @@ from .sim2d.controller import ControllerParams
 from .sim2d.world import Action, Mode, Sim
 
 B0_PARAMS = ControllerParams()
-# Placeholder until the Phase 1d grid search; slightly more aggressive path tracking.
-B1_PARAMS = ControllerParams(PathFollow=6.0, PathAlign=1.0, Obstacles=1.0)
+# Best of a 54-config grid search on held-out seeds (scripts/tune_b1.py, 2026-11-29):
+# success 0.44 -> 0.78, lifelong throughput 157 -> 357 goals/h vs. defaults, 0 collisions.
+B1_PARAMS = ControllerParams(PathFollow=3.0, PathAlign=0.5, Obstacles=0.5, collision_margin=0.05)
 
 
 def path_ahead(sim: Sim, i: int, length: float = 3.0) -> np.ndarray:
@@ -319,6 +320,12 @@ def make(method: str):
     if method == "B2_v1":  # Phase 1a version: geometric narrow threshold, no platooning
         return PriorityYield(platoon=False, pass_width=0.62, off_path=0.31,
                              width_metric="clearance"), B0_PARAMS
+    # rule-based coordinators on top of the tuned controller (fair comparison for the
+    # full model, which also adapts parameters)
+    if method == "B2t":
+        return PriorityYield(), B1_PARAMS
+    if method == "B3t":
+        return TrafficLight(), B1_PARAMS
     if method == "B3":
         return TrafficLight(), B0_PARAMS
     if method == "B3_strict":  # one robot per zone at a time
