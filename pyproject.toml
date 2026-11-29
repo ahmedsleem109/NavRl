@@ -1,0 +1,13 @@
+[project]
+name = "navrl"
+version = "0.0.1"
+description = "MARL coordination layer for Nav2: 2D training env, baselines, metrics"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "gymnasium", "pettingzoo", "matplotlib", "pandas", "pyyaml"]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["navrl*"]
