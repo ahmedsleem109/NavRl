@@ -83,7 +83,7 @@ logic runs in sim2d, unit tests and ROS.
 | 2.3 | **Jazzy dev container** (Docker: ros:jazzy + Nav2 + Gazebo Harmonic, ~3–5 GB). The plugin is developed against Jazzy from day one; Humble support is a back-port if cheap |
 | 2.4 | `fleet_msgs/AgentState.msg` (pose, velocity, path-ahead summary, action, stamp) + per-robot publisher |
 | 2.5 | `fleet_coordination` node per robot (thin adapter over the core): decentralized priority yield by default; zone reservation as an optional central mode |
-| 2.6 | **Nav2 integration (interface chosen with maintainer feedback from 1.9)**: BT.CPP **v4** nodes (`WaitForRightOfWay` condition, `BackOff` action) + example BT XML; `speed_limit` for slow-down. Note: `speed_limit = 0` means *no limit* in Nav2, so pausing must go through the BT (verify) |
+| 2.6 | **Nav2 integration (interface chosen with maintainer feedback from 1.9)**: BT.CPP **v4** nodes (`WaitForRightOfWay` condition, `BackOff` action) + example BT XML; `speed_limit` for slow-down. Note: `speed_limit = 0.0` means *no limit* in Nav2 (verified: `SpeedLimit.msg`, `NO_SPEED_LIMIT = 0.0`), so pausing must go through the BT |
 | 2.7 | CI: unit tests + Nav2 **loopback-simulator** integration tests (Jazzy+, no physics) on every commit |
 | 2.8 | Robustness hooks: message dropout / latency injection; robots without the coordinator (mixed fleet) |
 | 2.9 | Gazebo (Harmonic) results on the benchmark: coordinator vs B0/B1 |
@@ -118,7 +118,7 @@ If 1–2 fail, Milestones 1–2 still stand on their own; publish them as a benc
 ### 2.5 Plugin integration options (decide with maintainers in 1.9)
 | Integration point | Good for | Cost |
 |---|---|---|
-| External node + `speed_limit` | Slow-down | Easiest, all distros; cannot pause (0 = no limit) |
+| External node + `speed_limit` | Slow-down | Easiest, all distros; cannot pause (0.0 = no limit, verified) |
 | **BT condition/action nodes** | Yield / wait / back off | Idiomatic; users add nodes to their BT XML. BT.CPP v3 (Humble) ≠ v4 (Jazzy+) |
 | Costmap layer (others' intended paths as cost) | Planner/controller avoid reserved passages | Idiomatic, planner-agnostic (later) |
 | MPPI critic plugin | Smooth "don't enter a held passage" | MPPI-only (later) |
