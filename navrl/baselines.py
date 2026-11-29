@@ -167,6 +167,137 @@ class PriorityYield:
         return actions, None
 
 
+def conflict_zones(scn, robot_radius: float, pass_width: float, margin: float,
+                   min_area: float = 0.08):
+    """Label narrow passages (local width < pass_width) as conflict zones, padded by `margin`.
+    Tiny fragments (room corners) are dropped, and padding is assigned to the nearest
+    passage so neighbouring aisles stay separate zones."""
+    from scipy.ndimage import distance_transform_edt, label
+    cache = scn.__dict__.setdefault("_zone_cache", {})
+    key = (robot_radius, pass_width, margin, min_area)
+    if key in cache:
+        return cache[key]
+    free = scn.clearance > robot_radius
+    narrow = free & (scn.passage_width() < pass_width)
+    lab, n = label(narrow)
+    areas = np.bincount(lab.ravel(), minlength=n + 1) * scn.res ** 2
+    keep = areas >= min_area
+    keep[0] = False
+    remap = np.cumsum(keep) * keep
+    lab = remap[lab]
+    n = int(keep.sum())
+    d, (iy, ix) = distance_transform_edt(lab == 0, return_indices=True)
+    zones = np.where(free & (d * scn.res <= margin), lab[iy, ix], 0)
+    cache[key] = (zones, lab, n)
+    return cache[key]
+
+
+@dataclass
+class TrafficLight:
+    """B3: Virtual-traffic-light style arbiter (after Gupta et al., arXiv 2511.07811).
+
+    Narrow passages (local width < pass_width) become conflict zones, dilated by `margin`
+    into free space so waiting robots stand clear of the mouth. A central arbiter grants
+    zones first-come-first-served; with `share_same_dir` robots entering in the same
+    direction may share a zone (platooning). A robot without a grant stops at the zone
+    boundary. Paths are untouched; the arbiter only says stop/go.
+
+    Known limitation: zones come from the local-width map, so very short pinch points
+    (a 0.2 m-deep doorway) and junction centres slightly wider than pass_width are not
+    zones; B3 then behaves like B0 there.
+    """
+    pass_width: float = 1.1
+    margin: float = 0.6
+    lookahead: float = 4.0
+    stop_dist: float = 0.3
+    share_same_dir: bool = True
+
+    def reset(self, sim: Sim):
+        self.labels, self.core, self.n_zones = conflict_zones(
+            sim.scn, sim.spec.radius, self.pass_width, self.margin)
+        self.holders: dict[int, dict[int, np.ndarray]] = {}   # zone -> {robot: travel dir}
+        self.queue: dict[int, list[int]] = {}                 # zone -> FIFO of requesters
+
+    def _lookup(self, grid, sim: Sim, pts) -> np.ndarray:
+        res = sim.scn.res
+        pts = np.atleast_2d(pts)
+        ix = np.clip((pts[:, 0] / res).astype(int), 0, grid.shape[1] - 1)
+        iy = np.clip((pts[:, 1] / res).astype(int), 0, grid.shape[0] - 1)
+        return grid[iy, ix]
+
+    def _target(self, sim: Sim, i: int):
+        """Zone the robot needs next that it does not hold yet: (zone, dist, direction)."""
+        p = path_ahead(sim, i, self.lookahead)
+        z = self._lookup(self.labels, sim, p)
+        tang = _tangents(p) if len(p) > 1 else np.zeros_like(p)
+        dist = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+        for k in range(len(p)):
+            if z[k] and i not in self.holders.get(int(z[k]), {}):
+                return int(z[k]), float(dist[k]), tang[min(k, len(tang) - 1)]
+        return None, None, None
+
+    def _can_grant(self, sim: Sim, i: int, zid: int, tdir: np.ndarray) -> bool:
+        hs = self.holders.get(zid, {})
+        q = self.queue.get(zid, [])
+        same = lambda d: float(np.dot(d, tdir)) > 0.5
+        if hs and not (self.share_same_dir and all(same(d) for d in hs.values())):
+            return False
+        ahead = q[:q.index(i)] if i in q else q
+        if not hs:
+            return not ahead
+        # zone held by my direction: join unless an opposing robot queued before me
+        return all(same(self._dir_for(sim, j, zid)) for j in ahead)
+
+    def _dir_for(self, sim: Sim, j: int, zid: int) -> np.ndarray:
+        z, _, t = self._target(sim, j)
+        return t if z == zid else np.zeros(2)
+
+    def act(self, sim: Sim):
+        n = sim.n
+        actions = np.full(n, Action.PROCEED, dtype=int)
+        pos = np.array([r.pose[:2] for r in sim.robots])
+        cur = self._lookup(self.labels, sim, pos)
+        in_core = self._lookup(self.core, sim, pos) > 0
+        # 1. releases: done, or left the zone and it is no longer on the path ahead
+        for zid, hs in self.holders.items():
+            for i in list(hs):
+                r = sim.robots[i]
+                if r.mode == Mode.DONE:
+                    del hs[i]
+                    continue
+                ahead = self._lookup(self.labels, sim, path_ahead(sim, i, 1.0))
+                if cur[i] != zid and zid not in ahead:
+                    del hs[i]
+        for q in self.queue.values():
+            q[:] = [j for j in q if sim.robots[j].mode != Mode.DONE]
+        # 2. robots already inside a narrow core must be allowed to finish
+        for i, r in enumerate(sim.robots):
+            if r.mode != Mode.DONE and cur[i] and in_core[i]:
+                hs = self.holders.setdefault(int(cur[i]), {})
+                if i not in hs:
+                    p = path_ahead(sim, i, 0.5)
+                    hs[i] = _tangents(p)[0] if len(p) > 1 else np.array([np.cos(r.pose[2]), np.sin(r.pose[2])])
+                    q = self.queue.get(int(cur[i]), [])
+                    if i in q:
+                        q.remove(i)
+        # 3. requests / grants
+        for i, r in enumerate(sim.robots):
+            if r.mode == Mode.DONE:
+                continue
+            zid, dist, tdir = self._target(sim, i)
+            if zid is None:
+                continue
+            q = self.queue.setdefault(zid, [])
+            if i not in q:
+                q.append(i)
+            if self._can_grant(sim, i, zid, tdir):
+                q.remove(i)
+                self.holders.setdefault(zid, {})[i] = tdir
+            elif dist < self.stop_dist:
+                actions[i] = Action.YIELD_WAIT
+        return actions, None
+
+
 class NoCoordinator:
     def reset(self, sim):
         pass
@@ -188,6 +319,10 @@ def make(method: str):
     if method == "B2_v1":  # Phase 1a version: geometric narrow threshold, no platooning
         return PriorityYield(platoon=False, pass_width=0.62, off_path=0.31,
                              width_metric="clearance"), B0_PARAMS
+    if method == "B3":
+        return TrafficLight(), B0_PARAMS
+    if method == "B3_strict":  # one robot per zone at a time
+        return TrafficLight(share_same_dir=False), B0_PARAMS
     if method.startswith("B2:"):  # ablation spec, e.g. "B2:pass_width=0.55,platoon=0"
         kw = {}
         for item in method[3:].split(","):

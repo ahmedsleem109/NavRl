@@ -43,3 +43,17 @@ def test_deadlock_detector():
     d2g = np.full((T, N), 5.0)                            # no progress at all
     ev = metrics.deadlock_events(t, pos, d2g, np.zeros((T, N), int), np.ones((T, N), bool))
     assert len(ev) == 2 and all(res is False for *_, res in ev)
+
+
+def test_conflict_zones():
+    from navrl.baselines import conflict_zones
+    assert conflict_zones(maps.make("corridor_swap", 0.6), 0.105, 1.1, 0.6)[2] == 1
+    assert conflict_zones(maps.make("warehouse_aisles", 0.6), 0.105, 1.1, 0.6)[2] == 5
+
+
+def test_b3_resolves_corridor_swap():
+    scn = maps.make("corridor_swap", 0.6)
+    coord, p = baselines.make("B3")
+    sim = Sim(scn, 4, seed=0, coordinator=coord, base_params=p)
+    m = metrics.episode_metrics(sim.run(), sim.spec.radius, False)
+    assert m["success"] == 1 and m["collisions"] == 0
