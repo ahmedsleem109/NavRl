@@ -233,9 +233,10 @@ class Sim:
         # Nav2 BT recovery branch
         if r.mode == Mode.RECOVERY_BACKUP:
             moved = np.linalg.norm(r.pose[:2] - r.rec_start)
-            behind_clear = self.scn.clearance_at(
-                r.pose[:2] - (self.spec.radius + 0.05) * np.array([np.cos(r.pose[2]), np.sin(r.pose[2])])
-            ) > self.spec.radius
+            heading = np.array([np.cos(r.pose[2]), np.sin(r.pose[2])])
+            # Nav2 BackUp simulates the motion ahead and checks the footprint against the costmap
+            behind_clear = bool(min(self.scn.clearance_at(r.pose[:2] - d * heading)
+                                    for d in (0.02, 0.05, 0.1)) > self.spec.radius + 0.01)
             if len(others):  # Nav2 BackUp checks the footprint against the costmap (incl. robots)
                 back = r.pose[:2] - 0.1 * np.array([np.cos(r.pose[2]), np.sin(r.pose[2])])
                 behind_clear &= bool(np.min(np.linalg.norm(others - back, axis=1)) > 2 * self.spec.radius + 0.02)

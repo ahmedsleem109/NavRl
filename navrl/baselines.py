@@ -42,18 +42,27 @@ class PriorityYield:
     detect_dist: float = 3.0
     lookahead: float = 3.0
     commit_rule: bool = True
+    platoon: bool = True             # same-direction followers inherit their leader's priority
     release_hold: float = 1.0        # conflict must be gone this long before resuming
+    # Passage width below which a passage counts as single-lane. Calibrated to the local
+    # controller, not to geometry: head-on passing is only reliable at width >= ~1.1 m
+    # (scripts/calibrate_pass_width.py), although two robots fit in 0.42 m.
+    pass_width: float = 1.1
+    width_metric: str = "passage"    # "passage" (local width map) | "clearance" (v1: 2 x point clearance)
+    off_path: float = 0.40           # lateral distance at which a waiting robot is out of the way
 
     def reset(self, sim: Sim):
         self.yield_to = [None] * sim.n
         self.clear_since = [None] * sim.n
-        r = sim.spec.radius
-        self.pass_width = 2 * r + 0.10   # centre-line clearance needed for two robots side by side
-        self.off_path = 2 * r + 0.10
 
     # ----------------------------------------------------------------- geometry
+    def _width(self, sim: Sim, pts: np.ndarray) -> np.ndarray:
+        if self.width_metric == "passage":
+            return sim.scn.width_at(pts)
+        return 2 * sim.scn.clearance_at(pts)
+
     def _narrow(self, sim: Sim, pts: np.ndarray) -> np.ndarray:
-        return sim.scn.clearance_at(pts) < self.pass_width
+        return self._width(sim, pts) < self.pass_width
 
     def conflict(self, sim: Sim, i: int, j: int) -> bool:
         """Do i and j need the same narrow passage in opposing/crossing directions?"""
@@ -88,7 +97,34 @@ class PriorityYield:
         return bool(self._narrow(sim, np.vstack(local)).any())
 
     def priority_key(self, sim: Sim, i: int):
-        return (0 if (self.commit_rule and self.committed(sim, i)) else 1, i)
+        return (0 if (self.commit_rule and self.committed(sim, i)) else 1, i, 0)
+
+    def following(self, sim: Sim, j: int, i: int) -> bool:
+        """j drives behind i in the same direction (i lies on j's path ahead, aligned)."""
+        ri, rj = sim.robots[i], sim.robots[j]
+        if ri.mode == Mode.DONE or rj.mode == Mode.DONE:
+            return False
+        pj = path_ahead(sim, j, self.lookahead)
+        d = np.linalg.norm(pj - ri.pose[:2], axis=1)
+        k = int(np.argmin(d))
+        if d[k] > self.off_path or k == 0:
+            return False
+        pi = path_ahead(sim, i, 1.0)
+        if len(pi) < 2:
+            return False
+        return bool((_tangents(pj)[k] * _tangents(pi)[0]).sum() > 0.7)
+
+    def compute_keys(self, sim: Sim):
+        keys = [self.priority_key(sim, i) for i in range(sim.n)]
+        if self.platoon and self.commit_rule:
+            for _ in range(2):  # propagate along chains of followers
+                for j in range(sim.n):
+                    for i in range(sim.n):
+                        if i != j and keys[i][0] == 0 and self.following(sim, j, i):
+                            cand = (0, keys[i][1], keys[i][2] + 1)
+                            if cand < keys[j]:
+                                keys[j] = cand
+        return keys
 
     def safe_spot(self, sim: Sim, j: int, i: int) -> bool:
         """j may wait here if i can get past: wide enough, or off i's path."""
@@ -98,14 +134,14 @@ class PriorityYield:
         if d.min() > self.off_path:
             return True
         # on i's path, but in open space away from the passage mouth: i can steer around
-        wide = sim.scn.clearance_at(rj.pose[None, :2])[0] >= 4 * sim.spec.radius + 0.1
+        wide = self._width(sim, rj.pose[None, :2])[0] >= self.pass_width
         narrow_i = self._narrow(sim, pi)
         return bool(wide and (not narrow_i.any() or d[narrow_i].min() > 0.8))
 
     # ----------------------------------------------------------------- policy
     def act(self, sim: Sim):
         n = sim.n
-        self._keys = [self.priority_key(sim, i) for i in range(n)]
+        self._keys = self.compute_keys(sim)
         actions = np.full(n, Action.PROCEED, dtype=int)
         for j in range(n):
             # find the highest-priority robot j must yield to
@@ -149,4 +185,14 @@ def make(method: str):
         return PriorityYield(), B0_PARAMS
     if method == "B2_id":  # strict ID priority, no commit rule
         return PriorityYield(commit_rule=False), B0_PARAMS
+    if method == "B2_v1":  # Phase 1a version: geometric narrow threshold, no platooning
+        return PriorityYield(platoon=False, pass_width=0.62, off_path=0.31,
+                             width_metric="clearance"), B0_PARAMS
+    if method.startswith("B2:"):  # ablation spec, e.g. "B2:pass_width=0.55,platoon=0"
+        kw = {}
+        for item in method[3:].split(","):
+            k, v = item.split("=")
+            kw[k] = (bool(int(v)) if k in ("platoon", "commit_rule") else
+                     v if k == "width_metric" else float(v))
+        return PriorityYield(**kw), B0_PARAMS
     raise KeyError(method)

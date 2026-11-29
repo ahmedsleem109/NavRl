@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, maximum_filter
 
 Rect = tuple[float, float, float, float]  # x0, y0, x1, y1 (metres)
 
@@ -99,6 +99,25 @@ class Scenario:
         regions = self.goal_regions or [r for side in self.sides for r in side]
         return self._sample_in(regions, rng, 1, list(avoid), robot_radius + 0.1,
                                4 * robot_radius)[0]
+
+    def passage_width(self, radius: float = 0.55) -> np.ndarray:
+        """Local passage width per cell: 2 x the largest clearance within `radius`. In a
+        corridor this is its true width everywhere (also next to a wall); in a room it is
+        large even right next to a wall, unlike raw clearance."""
+        key = round(radius, 3)
+        cache = self.__dict__.setdefault("_pw_cache", {})
+        if key not in cache:
+            k = int(np.ceil(radius / self.res))
+            yy, xx = np.mgrid[-k:k + 1, -k:k + 1]
+            fp = (xx ** 2 + yy ** 2) <= k * k
+            cache[key] = 2 * maximum_filter(self.clearance, footprint=fp)
+        return cache[key]
+
+    def width_at(self, pts: np.ndarray, radius: float = 0.55) -> np.ndarray:
+        pts = np.asarray(pts)
+        ix = np.clip((pts[..., 0] / self.res).astype(int), 0, self.grid.shape[1] - 1)
+        iy = np.clip((pts[..., 1] / self.res).astype(int), 0, self.grid.shape[0] - 1)
+        return self.passage_width(radius)[iy, ix]
 
     def clearance_at(self, pts: np.ndarray) -> np.ndarray:
         pts = np.asarray(pts)
