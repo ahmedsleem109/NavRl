@@ -197,4 +197,5 @@ by both the training env and the ROS node, so features cannot drift between sim 
 - 2026-11-29: Gazebo benchmark package built (Milestone 1.2–1.4); first run invalid due to CPU contention
 - 2026-11-30: repositioned as decentralized and complementary to Open-RMF; plan restructured into 3 milestones
 - 2026-11-30: plugin workflow revised: shared core library, Jazzy-first plugin (BT.CPP v4), design RFC before building, test pyramid with loopback sim; disk freed to 13 GB
-- **Next:** Milestone 1.5 (Gazebo validation + CPU profile), then 1.6 (Checkpoint 1)
+- 2026-11-30: Gazebo validation fixes: Cyclone DDS (Fast DDS hung bring-up); per-robot scan topic (local costmaps were empty); TB3 sensor skirt (robots were invisible to each other's lidar: scan plane z=0.15 above the whole robot); kill-all before/after episodes. First valid 2-robot run (corridor 1.4 m): 0 collisions, **head-on deadlock until timeout**
+- **Next:** Milestone 1.5 remainder (3–4 robots + CPU profile), then 1.6 (Checkpoint 1)

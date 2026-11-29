@@ -6,6 +6,7 @@ Localization is ground truth: the diff-drive plugin reports world-frame odometry
 identity transform links map -> odom per robot (localization noise is not what we study).
 """
 import os
+import tempfile
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -30,8 +31,15 @@ def robots(context):
     urdf = open(os.path.join(nav2, "urdf", "turtlebot3_waffle.urdf")).read()
     remap = [("/tf", "tf"), ("/tf_static", "tf_static")]
     actions = []
+    params_text = open(params).read()
     for i, (x, y, yaw) in enumerate(starts):
         ns = f"robot{i}"
+        # Costmap observation sources resolve relative topics inside the costmap's own node
+        # namespace (/robotN/local_costmap/scan), so the params use a <robot_namespace>
+        # placeholder that is filled in per robot.
+        fd, robot_params = tempfile.mkstemp(prefix=f"fleet_{ns}_", suffix=".yaml")
+        with os.fdopen(fd, "w") as f:
+            f.write(params_text.replace("<robot_namespace>", ns))
         group = GroupAction([
             PushRosNamespace(ns),
             Node(package="robot_state_publisher", executable="robot_state_publisher",
@@ -47,7 +55,7 @@ def robots(context):
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(nav2, "launch", "navigation_launch.py")),
                 launch_arguments={"namespace": ns, "use_sim_time": "True", "autostart": "True",
-                                  "params_file": params, "use_composition": "False"}.items()),
+                                  "params_file": robot_params, "use_composition": "False"}.items()),
         ])
         spawn = Node(package="gazebo_ros", executable="spawn_entity.py", output="screen",
                      arguments=["-entity", ns, "-file", model, "-robot_namespace", ns,

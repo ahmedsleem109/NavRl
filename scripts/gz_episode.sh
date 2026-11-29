@@ -17,9 +17,14 @@ if [ -z "${RMW_IMPLEMENTATION:-}" ] && [ -f /opt/ros/humble/lib/librmw_cyclonedd
   export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 fi
 echo "RMW=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp (default)}"
+"$ROOT/scripts/gz_kill_all.sh" || exit 3
 setsid ros2 launch fleet_scenarios multi_robot_launch.py world:=$WORLD task:=$TASK ${PARAMS:+params_file:=$PARAMS} > "$LOG" 2>&1 &
 LPID=$!
-cleanup() { kill -INT -- -$LPID 2>/dev/null; sleep 5; kill -KILL -- -$LPID 2>/dev/null; }
+sleep 1
+# Kill by the launch's session id (robust even if setsid forked, e.g. under job control).
+LSID=$(ps -o sid= -p "$(pgrep -n -f "multi_robot_launch.py world:=$WORLD task:=$TASK")" 2>/dev/null | tr -d ' ')
+LSID=${LSID:-$LPID}
+cleanup() { pkill -INT -s "$LSID" 2>/dev/null; sleep 5; pkill -KILL -s "$LSID" 2>/dev/null; "$ROOT/scripts/gz_kill_all.sh"; }
 trap cleanup EXIT
 for _ in $(seq 1 60); do
   [ "$(grep -c 'lifecycle_manager_navigation.*Managed nodes are active' "$LOG")" -ge "$N" ] && break

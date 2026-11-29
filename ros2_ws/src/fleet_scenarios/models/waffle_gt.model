@@ -29,6 +29,19 @@
           </geometry>
         </collision>
 
+        <!-- Sensor skirt: the stock TB3 lidar scans at z=0.15, above every part of another TB3,
+             so robots were invisible to each other. This ring-height cylinder (r=0.16, inside
+             Nav2's 0.22 m footprint) makes each robot visible to the others' lidar. Own lidar
+             starts at range 0.17 (> 0.16), so a robot never sees its own skirt. -->
+        <collision name="sensor_skirt_collision">
+          <pose>-0.064 0 0.15 0 0 0</pose>
+          <geometry><cylinder><radius>0.16</radius><length>0.04</length></cylinder></geometry>
+        </collision>
+        <visual name="sensor_skirt_visual">
+          <pose>-0.064 0 0.15 0 0 0</pose>
+          <geometry><cylinder><radius>0.16</radius><length>0.04</length></cylinder></geometry>
+        </visual>
+
         <visual name="base_visual">
           <pose>-0.064 0 0 0 0 0</pose>
           <geometry>
@@ -145,7 +158,7 @@
               </horizontal>
             </scan>
             <range>
-              <min>0.120000</min>
+              <min>0.170000</min>
               <max>20.0</max>
               <resolution>0.015000</resolution>
             </range>
