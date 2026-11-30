@@ -56,14 +56,25 @@ if __name__ == "__main__":
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     jobs = list(itertools.product(a.scenarios, a.widths, a.robots, a.methods, range(a.seeds), [a.robot]))
-    print(f"{len(jobs)} episodes on {a.workers} workers")
-    res, t0 = [], time.time()
-    with ProcessPoolExecutor(a.workers) as ex:
-        futs = [ex.submit(run_one, j) for j in jobs]
+    # each finished episode is appended to partial.jsonl at once; a restart skips finished jobs
+    import json
+    part = f"{a.out}/partial.jsonl"
+    res = [json.loads(l) for l in open(part)] if os.path.exists(part) else []
+    key = lambda r: (r["scenario"], float(r["width"]), int(r["n_robots"]), r["method"], int(r["seed"]))
+    done = {key(r) for r in res}
+    todo = [j for j in jobs if (j[0], float(j[1]), j[2], j[3], j[4]) not in done]
+    print(f"{len(jobs)} episodes ({len(jobs) - len(todo)} already done) on {a.workers} workers")
+    t0 = time.time()
+    with ProcessPoolExecutor(a.workers) as ex, open(part, "a") as fh:
+        futs = [ex.submit(run_one, j) for j in todo]
         for k, f in enumerate(as_completed(futs), 1):
-            res.append(f.result())
+            r = f.result()
+            res.append(r)
+            fh.write(json.dumps({k2: (None if isinstance(v, float) and v != v else
+                                      v.item() if hasattr(v, "item") else v) for k2, v in r.items()}) + "\n")
+            fh.flush()
             if k % 50 == 0:
-                print(f"  {k}/{len(jobs)}  {time.time() - t0:.0f}s", flush=True)
+                print(f"  {k}/{len(todo)}  {time.time() - t0:.0f}s", flush=True)
     df = pd.DataFrame(res)
     df.to_csv(f"{a.out}/episodes.csv", index=False)
     if "error" in df:
