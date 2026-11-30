@@ -26,7 +26,10 @@ class Runner(Node):
         super().__init__("scenario_runner", parameter_overrides=[
             rclpy.parameter.Parameter("use_sim_time", rclpy.Parameter.Type.BOOL, True)])
         self.n = len(starts)
-        self.goals = np.asarray(goals, float)
+        goals = np.asarray(goals, float)
+        self.goals = goals[:, :2]
+        # goal yaw = approach direction from the task file; old 2-value goals fall back to start->goal
+        self.goal_yaw = goals[:, 2] if goals.shape[1] > 2 else None
         self.timeout = timeout
         self.goal_tol = goal_tol
         self.pose = np.array(starts, float)
@@ -54,7 +57,8 @@ class Runner(Node):
         g = NavigateToPose.Goal()
         g.pose.header.frame_id = "map"
         g.pose.pose.position.x, g.pose.pose.position.y = map(float, self.goals[i])
-        yaw = math.atan2(self.goals[i][1] - self.pose[i][1], self.goals[i][0] - self.pose[i][0])
+        yaw = self.goal_yaw[i] if self.goal_yaw is not None else \
+            math.atan2(self.goals[i][1] - self.pose[i][1], self.goals[i][0] - self.pose[i][0])
         g.pose.pose.orientation.z, g.pose.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         fut = self.nav_clients[i].send_goal_async(g)
         fut.add_done_callback(lambda f, i=i: self._accepted(i, f))

@@ -2,6 +2,10 @@
 Gazebo share exact geometry and start/goal sets.
 
 python -m navrl.export_gazebo --out ros2_ws/src/fleet_scenarios
+
+Goals are [x, y, yaw] with yaw = the robot's approach direction (heading of the last 0.4 m of the
+planned path). A goal yaw unrelated to the approach (e.g. "direction start -> goal") makes stock
+MPPI stall next to the goal; that measured a task-definition artefact, not coordination.
 """
 from __future__ import annotations
 
@@ -12,6 +16,7 @@ import numpy as np
 import yaml
 
 from .sim2d import maps
+from .sim2d.planner import GridPlanner
 
 WALL_HEIGHT = 0.5
 
@@ -72,6 +77,16 @@ def world_sdf(scn: maps.Scenario, name: str) -> str:
 """
 
 
+def approach_yaw(planner: GridPlanner, start, goal, look: float = 0.4) -> float:
+    """Heading of the last `look` metres of the planned path from start to goal."""
+    path = planner.plan(np.asarray(start[:2], float), np.asarray(goal[:2], float))
+    if path is None or len(path) < 2:
+        return float(np.arctan2(goal[1] - start[1], goal[0] - start[0]))
+    k = max(1, min(len(path) - 1, int(round(look / 0.1))))  # path resampled at 0.1 m
+    d = path[-1] - path[-1 - k]
+    return float(np.arctan2(d[1], d[0]))
+
+
 def export(out: str, scenarios, widths, robots, seeds, robot_radius: float):
     for d in ("worlds", "maps", "tasks"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
@@ -83,6 +98,7 @@ def export(out: str, scenarios, widths, robots, seeds, robot_radius: float):
                 f.write(world_sdf(scn, tag))
             scn.export_pgm(os.path.join(out, "maps", tag))
             tasks = {}
+            planner = GridPlanner(scn, robot_radius)
             for n in robots:
                 for s in seeds:
                     rng = np.random.default_rng(s)
@@ -92,7 +108,9 @@ def export(out: str, scenarios, widths, robots, seeds, robot_radius: float):
                         continue
                     tasks[f"n{n}_s{s}"] = {
                         "starts": [[round(float(v), 3) for v in p] for p in starts],
-                        "goals": [[round(float(v), 3) for v in g] for g in goals],
+                        "goals": [[round(float(g[0]), 3), round(float(g[1]), 3),
+                                   round(approach_yaw(planner, st, g), 3)]
+                                  for st, g in zip(starts, goals)],
                     }
             meta = {"scenario": name, "width": w, "lifelong": scn.lifelong,
                     "robot_radius": robot_radius, "tasks": tasks}

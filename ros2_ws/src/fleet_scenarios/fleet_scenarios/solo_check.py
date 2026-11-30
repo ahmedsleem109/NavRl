@@ -68,8 +68,8 @@ class Solo(Node):
     def goal_msg(self, start, goal):
         g = NavigateToPose.Goal()
         g.pose.header.frame_id = "map"
-        g.pose.pose.position.x, g.pose.pose.position.y = map(float, goal)
-        yaw = math.atan2(goal[1] - start[1], goal[0] - start[0])
+        g.pose.pose.position.x, g.pose.pose.position.y = float(goal[0]), float(goal[1])
+        yaw = float(goal[2]) if len(goal) > 2 else math.atan2(goal[1] - start[1], goal[0] - start[0])
         g.pose.pose.orientation.z, g.pose.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         return g
 
@@ -86,7 +86,7 @@ class Solo(Node):
                 rclpy.spin_once(self, timeout_sec=0.05)
             if res.done():
                 ok = res.result().status == GoalStatus.STATUS_SUCCEEDED
-                if ok or (self.pose is not None and np.linalg.norm(self.pose - goal) < tol):
+                if ok or (self.pose is not None and np.linalg.norm(self.pose - goal[:2]) < tol):
                     return True, self.now() - t0, retries
                 retries += 1
                 self.sleep(2.0)
@@ -118,7 +118,7 @@ def main():
         rows = []
         for i, (start, goal) in enumerate(zip(task["starts"], task["goals"])):
             goal = np.asarray(goal, float)
-            timeout = 30.0 + 4.0 * float(np.linalg.norm(goal - start[:2])) / 0.26
+            timeout = 30.0 + 4.0 * float(np.linalg.norm(goal[:2] - start[:2])) / 0.26
             t_wall = time.time()
             ok, t, retries = node.run_one(start, goal, timeout)
             rows.append({"robot": i, "ok": bool(ok), "time": round(float(t), 1), "retries": retries})

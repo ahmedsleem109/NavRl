@@ -28,7 +28,7 @@ from navrl.sim2d import maps  # noqa: E402
 from navrl.sim2d.planner import GridPlanner  # noqa: E402
 
 VMAX = 0.26  # m/s, MPPI vx_max (waffle)
-WMAX = 1.0   # rad/s, MPPI wz_max
+WMAX = 1.82  # rad/s, MPPI wz_max (waffle)
 TASKS_DIR = "ros2_ws/src/fleet_scenarios/tasks"
 
 
@@ -42,13 +42,13 @@ def heading(p, q):
 
 def ideal_time(planner, start, goal, look=0.4):
     """Path length / VMAX + turning time at start and goal."""
-    path = planner.plan(np.asarray(start[:2], float), np.asarray(goal, float))
+    path = planner.plan(np.asarray(start[:2], float), np.asarray(goal[:2], float))
     if path is None or len(path) < 2:
         return None, None
     length = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
     k = max(1, min(len(path) - 1, int(look / 0.1)))  # path is resampled at 0.1 m
     turn0 = abs(wrap(heading(path[0], path[k]) - start[2]))
-    goal_yaw = heading(start, goal)
+    goal_yaw = goal[2] if len(goal) > 2 else heading(start, goal)
     turn1 = abs(wrap(goal_yaw - heading(path[-1 - k], path[-1])))
     return length / VMAX + (turn0 + turn1) / WMAX, length
 
