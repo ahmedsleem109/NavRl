@@ -6,6 +6,7 @@ shared team reward, so one advantage per env is used for every robot's action.
 """
 from __future__ import annotations
 
+import subprocess
 import time
 from dataclasses import dataclass
 
@@ -34,6 +35,28 @@ class RunningNorm(nn.Module):
 
     def forward(self, x):
         return ((x - self.mean) / (self.var.sqrt() + 1e-6)).clamp(-10, 10)
+
+
+def gpu_temp() -> float:
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=5).stdout
+        return float(out.split()[0])
+    except Exception:
+        return float("nan")
+
+
+def cool_down(max_temp: float, resume_temp: float, log=print) -> float:
+    """Block while the GPU is at or above max_temp, until it is below resume_temp.
+    Returns seconds waited."""
+    t = gpu_temp()
+    if not t >= max_temp:
+        return 0.0
+    t0 = time.time()
+    log({"cooling": t})
+    while gpu_temp() >= resume_temp:
+        time.sleep(2.0)
+    return time.time() - t0
 
 
 def mlp(i, o, h=256):
@@ -71,7 +94,8 @@ class PPOConfig:
 
 
 def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=print,
-          eval_fn=None, eval_every: int = 20, ckpt: str | None = None):
+          eval_fn=None, eval_every: int = 20, ckpt: str | None = None,
+          max_temp: float = 78.0, resume_temp: float = 75.0):
     """total_steps = agent decisions (E * N * steps per update)."""
     dev, E, N, T = env.dev, env.E, env.N, cfg.steps
     opt = torch.optim.Adam(agent.parameters(), lr=cfg.lr, eps=1e-5)
@@ -86,7 +110,9 @@ def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=p
     n_updates = max(1, total_steps // (E * N * T))
     stats = {"success": [], "makespan": [], "contacts": [], "frac": []}
     t_start = time.time()
+    cooled = 0.0
     for upd in range(1, n_updates + 1):
+        cooled += cool_down(max_temp, resume_temp, log=lambda r: print(f"GPU {r['cooling']:.0f} C: pausing", flush=True))
         t0 = time.time()
         with torch.no_grad():
             for t in range(T):
@@ -150,7 +176,8 @@ def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=p
                    contacts=sum(stats["contacts"]) / max(1, len(stats["contacts"])),
                    p_proceed=frac[0].item(), p_yield=frac[1].item(), p_backoff=frac[2].item(),
                    entropy=ent.item(), vloss=vl.item(),
-                   sps=E * N * T / (time.time() - t0), minutes=(time.time() - t_start) / 60)
+                   sps=E * N * T / (time.time() - t0), minutes=(time.time() - t_start) / 60,
+                   gpu_temp=gpu_temp(), cooled_min=cooled / 60)
         if eval_fn is not None and (upd % eval_every == 0 or upd == n_updates):
             row.update(eval_fn(agent))
             if ckpt:

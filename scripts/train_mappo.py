@@ -17,6 +17,7 @@ if __name__ == "__main__":
     ap.add_argument("--steps", type=float, default=20e6)
     ap.add_argument("--tasks", type=int, default=256, help="training tasks per width")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--max-temp", type=float, default=78.0, help="pause training at this GPU temp (C)")
     ap.add_argument("--out", default="runs/r4_corridor")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -35,8 +36,9 @@ if __name__ == "__main__":
                                extrasaction="ignore"); w.writeheader()
         w.writerow(row); f.flush()
         keys = ["update", "agent_steps", "success", "makespan", "p_proceed", "p_yield", "p_backoff",
-                "entropy", "sps", "minutes", "eval_success", "eval_makespan"]
+                "entropy", "sps", "minutes", "gpu_temp", "eval_success", "eval_makespan"]
         print(" ".join(f"{k}={row[k]:.3g}" if isinstance(row[k], float) else f"{k}={row[k]}"
                        for k in keys if k in row), flush=True)
     train(env, agent, PPOConfig(), int(a.steps), log=log,
-          eval_fn=lambda ag: evaluate(eval_env, ag), eval_every=10, ckpt=f"{a.out}/agent.pt")
+          eval_fn=lambda ag: evaluate(eval_env, ag), eval_every=10, ckpt=f"{a.out}/agent.pt",
+          max_temp=a.max_temp, resume_temp=a.max_temp - 3)
