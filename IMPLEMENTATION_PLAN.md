@@ -1,6 +1,6 @@
 # Implementation Plan: Decentralized Coordination for Nav2 Fleets
 
-Companion to `RESEARCH_PLAN.md` (the original research idea). This file is the working plan:
+Companion to `RESEARCH_PLAN.md` (the original research idea). **Day-to-day work: follow `TASKS.md`.** This file is the background plan:
 positioning, milestones, concrete tasks, exit criteria and status.
 Updated 2026-11-30 after the community review (`docs/related_work.md`, ROS Discourse threads).
 
