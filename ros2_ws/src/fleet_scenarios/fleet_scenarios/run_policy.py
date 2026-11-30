@@ -1,20 +1,22 @@
 """Run the learned right-of-way policy on top of each robot's Nav2 stack in Gazebo.
 
-ros2 launch fleet_scenarios multi_robot_launch.py world:=corridor_swap_w110_wf task:=n4_s5000 \
-    model:=waffle_gt_gated.model params_file:=<share>/params/nav2_mppi_policy.yaml
-ros2 run fleet_scenarios run_policy --world corridor_swap_w110_wf --task n4_s5000 \
-    --run /path/to/runs/r5b_corridor_n8_mv --out ep.npz
+scripts/gz_policy_episode.sh corridor_swap_w110_wf n4_s5000 out.npz runs/r5b_corridor_n4_mv [gui]
 
-Every 0.2 s of sim time each robot's policy picks an action, which drives its own Nav2:
-  PROCEED  -> NavigateToPose(own goal)                        velocity gate open
-  YIELD    -> hold: the gate sends zero velocity (Nav2 keeps its goal)
-  MAKE_WAY -> NavigateToPose(nearby free spot off the others' routes)
-  BACK_OFF -> NavigateToPose(point 0.6 m back along own route)
-Parked robots (goal reached, latched) hold, make way, or drive back to their spot.
-The gate: Nav2's /robotN/cmd_vel -> this node -> /robotN/cmd_vel_gated -> Gazebo base
-(waffle_gt_gated.model). The policy itself runs in the torch venv (navrl.marl.policy_server)
-behind a pipe. Saves the same episode file as run_scenario (+ actions), so gz_analyze /
-a2_report work unchanged.
+Nav2 always navigates each robot to its own goal; the policy decides, every 0.2 s of sim time,
+what reaches the wheels through a velocity gate (Nav2 /robotN/cmd_vel -> this node ->
+/robotN/cmd_vel_gated -> Gazebo base, waffle_gt_gated.model):
+  PROCEED  -> Nav2's command
+  YIELD    -> zero velocity (Nav2 keeps its goal)
+  BACK_OFF -> short manoeuvre: retreat along the own route      } the training env's local
+  MAKE_WAY -> short manoeuvre: to a free spot off others' routes } controller + collision monitor,
+                                                                   at 20 Hz (like Nav2's BackUp)
+Parked robots (goal reached, latched) hold, make way, or drive back to their spot (Nav2 goal
+re-sent). Why manoeuvres are not Nav2 goals: in the first smoke tests, turning BACK_OFF /
+MAKE_WAY into NavigateToPose goals made Nav2 replan, turn round and preempt constantly; the
+policy's quick reversals never happened and the corridor jammed (0/4 reached; the same task
+in the training env: 99 %).
+The policy runs in the torch venv (navrl.marl.policy_server) behind a pipe. Saves the same
+episode file as run_scenario (+ actions), so gz_analyze / a2_report work unchanged.
 """
 import argparse
 import json
@@ -38,38 +40,49 @@ REPO = os.environ.get("NAVRL_REPO", os.path.expanduser("~/navRl"))
 
 
 class PolicyRunner(Runner):
-    def __init__(self, starts, goals, timeout, server_cmd, decision_dt=0.2):
+    def __init__(self, starts, goals, timeout, server_cmd, decision_dt=0.2, ctrl_dt=0.05,
+                 driver="nav2"):
         super().__init__(starts, goals, timeout)
         self.srv = subprocess.Popen(server_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     text=True, cwd=REPO)
         hello = json.loads(self.srv.stdout.readline())
         assert hello.get("ready") and hello["n"] == self.n, hello
         self.decision_dt = decision_dt
+        self.driver = driver   # nav2: Nav2 drives PROCEED; trained: the training env's controller does
         self.next_decision = None
         self.action = np.zeros(self.n, int)
-        self.hold = np.zeros(self.n, bool)
-        self.nav_target = [None] * self.n      # (x, y) of the active Nav2 goal
-        self.seq = np.zeros(self.n, int)        # ignore results of preempted goals
+        self.gate = np.array(["nav2"] * self.n, dtype=object)   # nav2 | zero | cmd
+        self.cmd = np.zeros((self.n, 2))
+        self.nav_active = np.zeros(self.n, bool)
+        self.resend_at = np.zeros(self.n)
+        self.seq = np.zeros(self.n, int)
         self.log["action"] = []
         self.pub = [self.create_publisher(Twist, f"/robot{i}/cmd_vel_gated", 10) for i in range(self.n)]
         for i in range(self.n):
-            self.create_subscription(Twist, f"/robot{i}/cmd_vel", lambda m, i=i: self._cmd(i, m), 10)
+            self.create_subscription(Twist, f"/robot{i}/cmd_vel", lambda m, i=i: self._nav_cmd(i, m), 10)
+        self.create_timer(ctrl_dt, self._ctrl)
 
     # ---------------------------------------------------------------- velocity gate
-    def _cmd(self, i, m):
-        self.pub[i].publish(Twist() if self.hold[i] else m)
+    def _nav_cmd(self, i, m):
+        if self.gate[i] == "nav2":
+            self.pub[i].publish(m)
 
-    # ---------------------------------------------------------------- Nav2 goals
-    def send_to(self, i, xy, yaw=None):
+    def _publish(self, i, v, w):
+        m = Twist()
+        m.linear.x, m.angular.z = float(v), float(w)
+        self.pub[i].publish(m)
+
+    # ---------------------------------------------------------------- Nav2 goal (own goal only)
+    def send_goal(self, i):
         g = NavigateToPose.Goal()
         g.pose.header.frame_id = "map"
-        g.pose.pose.position.x, g.pose.pose.position.y = float(xy[0]), float(xy[1])
-        if yaw is None:
-            yaw = math.atan2(xy[1] - self.pose[i][1], xy[0] - self.pose[i][0])
+        g.pose.pose.position.x, g.pose.pose.position.y = map(float, self.goals[i])
+        yaw = self.goal_yaw[i] if self.goal_yaw is not None else \
+            math.atan2(self.goals[i][1] - self.pose[i][1], self.goals[i][0] - self.pose[i][0])
         g.pose.pose.orientation.z, g.pose.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         self.seq[i] += 1
         s = int(self.seq[i])
-        self.nav_target[i] = (float(xy[0]), float(xy[1]))
+        self.nav_active[i] = True
         fut = self.nav_clients[i].send_goal_async(g)
         fut.add_done_callback(lambda f, i=i, s=s: self._accepted2(i, s, f))
 
@@ -78,7 +91,8 @@ class PolicyRunner(Runner):
         if s != self.seq[i]:
             return
         if not h.accepted:
-            self.nav_target[i] = None
+            self.nav_active[i] = False
+            self.resend_at[i] = self.now() + 1.0
             return
         self.handles[i] = h
         h.get_result_async().add_done_callback(lambda f, i=i, s=s: self._result2(i, s, f))
@@ -88,7 +102,8 @@ class PolicyRunner(Runner):
             return
         if fut.result().status != GoalStatus.STATUS_SUCCEEDED:
             self.retries[i] += 1
-        self.nav_target[i] = None   # finished or failed: the next decision re-sends if needed
+        self.nav_active[i] = False
+        self.resend_at[i] = self.now() + 1.0
 
     def _latch(self):
         for i in range(self.n):
@@ -96,47 +111,47 @@ class PolicyRunner(Runner):
                 self.done[i] = True
                 self.goal_events.append((self.now() - self.t0, i))
 
-    # ---------------------------------------------------------------- decisions
-    def _decide(self):
+    # ---------------------------------------------------------------- control loop (20 Hz)
+    def _ctrl(self):
+        if self.t0 is None:
+            return
+        self._latch()
+        decide = self.now() >= self.next_decision
+        if decide:
+            self.next_decision += self.decision_dt
         msg = {"t": self.now() - self.t0, "pose": self.pose.tolist(), "vel": self.vel.tolist(),
-               "arrived": self.done.astype(int).tolist()}
+               "arrived": self.done.astype(int).tolist(), "decide": bool(decide)}
         self.srv.stdin.write(json.dumps(msg) + "\n")
         self.srv.stdin.flush()
         out = json.loads(self.srv.stdout.readline())
         self.action = np.array(out["action"], int)
-        tgt = np.array(out["target"], float)
+        self.cmd = np.array(out["cmd"], float)
         for i in range(self.n):
             a = self.action[i]
             at_goal = np.linalg.norm(self.pose[i][:2] - self.goals[i]) < self.goal_tol
             if a == YIELD or (a == PROCEED and self.done[i] and at_goal):
-                self.hold[i] = True
-                continue
-            self.hold[i] = False
-            if a == PROCEED:
-                want, yaw = self.goals[i], (self.goal_yaw[i] if self.goal_yaw is not None else None)
-            else:   # MAKE_WAY / BACK_OFF
-                want, yaw = tgt[i], None
-                if np.linalg.norm(want - self.pose[i][:2]) < 0.15:
-                    self.hold[i] = True
-                    continue
-            cur = self.nav_target[i]
-            if cur is None or np.linalg.norm(np.asarray(cur) - want) > 0.3:
-                self.send_to(i, want, yaw)
+                self.gate[i] = "zero"
+                self._publish(i, 0.0, 0.0)
+            elif a == PROCEED and self.driver == "trained":
+                self.gate[i] = "cmd"
+                self._publish(i, *self.cmd[i])
+            elif a == PROCEED:
+                self.gate[i] = "nav2"
+                if not self.nav_active[i] and self.now() >= self.resend_at[i] and not at_goal:
+                    self.send_goal(i)
+            else:   # BACK_OFF / MAKE_WAY: the trained local controller drives
+                self.gate[i] = "cmd"
+                self._publish(i, *self.cmd[i])
 
-    def _tick(self):
+    def _tick(self):   # 10 Hz: start, logging
         if self.t0 is None:
             if all(c.server_is_ready() for c in self.nav_clients) and self.now() > 0:
                 self.t0 = self.now()
                 self.wall0 = time.time()
                 self.next_decision = self.t0
+                for i in range(self.n):
+                    self.send_goal(i)
             return
-        self._latch()
-        if self.now() >= self.next_decision:
-            self.next_decision += self.decision_dt
-            self._decide()
-        for i in range(self.n):  # keep held robots still even if Nav2 publishes nothing
-            if self.hold[i]:
-                self.pub[i].publish(Twist())
         L = self.log
         L["t"].append(self.now() - self.t0)
         L["pos"].append(self.pose[:, :2].copy())
@@ -144,7 +159,7 @@ class PolicyRunner(Runner):
         L["v"].append(self.vel[:, 0].copy())
         L["w"].append(self.vel[:, 1].copy())
         L["active"].append(~self.done)
-        L["action"].append(np.where(self.hold, YIELD, self.action))
+        L["action"].append(self.action.copy())
 
     def close(self):
         try:
@@ -164,6 +179,8 @@ def main():
     ap.add_argument("--python", default=os.path.join(REPO, ".venv-gpu/bin/python"))
     ap.add_argument("--timeout", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--driver", default="nav2", choices=["nav2", "trained"],
+                    help="who drives PROCEED: Nav2 (MPPI) or the training env's local controller")
     a, ros_args = ap.parse_known_args()
     share = get_package_share_directory("fleet_scenarios")
     task_file = os.path.join(share, "tasks", a.world + ".yaml")
@@ -174,7 +191,7 @@ def main():
     cmd = [a.python, "-m", "navrl.marl.policy_server", "--run", os.path.abspath(a.run), "--ckpt", a.ckpt,
            "--task-file", task_file, "--task", a.task, "--seed", str(a.seed)]
     rclpy.init(args=ros_args)
-    node = PolicyRunner(task["starts"], task["goals"], timeout, cmd)
+    node = PolicyRunner(task["starts"], task["goals"], timeout, cmd, driver=a.driver)
     try:
         while rclpy.ok() and not node.finished():
             rclpy.spin_once(node, timeout_sec=0.05)
@@ -193,7 +210,7 @@ def main():
                         rtf=(node.now() - node.t0) / max(time.time() - node.wall0, 1e-9)
                         if node.t0 is not None else np.nan,
                         meta=json.dumps({"world": a.world, "task": a.task, "n": n, "method": "learned",
-                                         "run": a.run, "ckpt": a.ckpt,
+                                         "run": a.run, "ckpt": a.ckpt, "driver": a.driver,
                                          "scenario": meta["scenario"], "width": meta["width"],
                                          "layout": meta.get("layout", "burger"), "timeout": timeout}))
     node.get_logger().info(f"done: reached {int(node.done.sum())}/{n}, nav retries {node.retries.tolist()}, "

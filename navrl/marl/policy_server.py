@@ -6,9 +6,14 @@ by fleet_scenarios/run_policy.py. Observations, make-way spots and back-off poin
 very same BatchedEnv code as training (one env, on the CPU), so the policy sees in Gazebo what
 it saw in training, only the state comes from Gazebo.
 
-in : {"t": s, "pose": [[x, y, yaw]] * N, "vel": [[v, w]] * N, "arrived": [0/1] * N}
-out: {"action": [a] * N, "target": [[x, y]] * N}   target = make-way spot / back-off point,
-     or the goal for PROCEED
+in : {"t": s, "pose": [[x, y, yaw]] * N, "vel": [[v, w]] * N, "arrived": [0/1] * N,
+      "decide": true|false}
+out: {"action": [a] * N, "target": [[x, y]] * N, "cmd": [[v, w]] * N}
+     decide=true: new actions (5 Hz); decide=false: keep the actions, only new commands.
+     target = make-way spot / back-off point (the goal for PROCEED); cmd = the training env's own
+     local controller + collision monitor for the current action. The bridge uses cmd for the
+     short manoeuvres (BACK_OFF, MAKE_WAY), as a Nav2 behaviour would (cf. BackUp), and Nav2
+     itself for PROCEED.
 Each robot's action uses only its own observation (local sensing + neighbour messages): the
 server is one process for convenience, not a central coordinator.
 """
@@ -86,6 +91,7 @@ def main():
     agent.load_state_dict(torch.load(f"{a.run}/{a.ckpt}", map_location="cpu"))
     agent.eval()
     goals = env.goal[0].clone()
+    last_target = goals.tolist()
     print(json.dumps({"ready": True, "n": env.N, "n_actions": env.n_actions}), flush=True)
     for line in sys.stdin:
         msg = json.loads(line)
@@ -95,6 +101,12 @@ def main():
             env.arrived[0] = torch.tensor(msg["arrived"], dtype=torch.bool)
             env.t[0] = msg["t"]
             env.d2g = env._d2g()
+            if not msg.get("decide", True):
+                cmd = env._collision_monitor(env._controller(torch.ones(1, env.N)))
+                print(json.dumps({"action": env.action[0].tolist(), "target": last_target,
+                                  "cmd": [[round(float(v), 4), round(float(w), 4)] for v, w in cmd[0]]}),
+                      flush=True)
+                continue
             obs = env.obs()                        # uses last decision's actions, as in training
             d = agent.dist(obs)
             act = d.probs.argmax(-1) if a.greedy else d.sample()
@@ -111,8 +123,10 @@ def main():
                 target = torch.where((act == MAKE_WAY)[..., None], env.mw_target, target)
             if (act == BACK_OFF).any():
                 target = torch.where((act == BACK_OFF)[..., None], back_off_points(env), target)
-        print(json.dumps({"action": act[0].tolist(),
-                          "target": [[round(float(x), 3), round(float(y), 3)] for x, y in target[0]]}),
+            cmd = env._collision_monitor(env._controller(torch.ones(1, env.N)))
+        last_target = [[round(float(x), 3), round(float(y), 3)] for x, y in target[0]]
+        print(json.dumps({"action": act[0].tolist(), "target": last_target,
+                          "cmd": [[round(float(v), 4), round(float(w), 4)] for v, w in cmd[0]]}),
               flush=True)
 
 

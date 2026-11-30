@@ -4,6 +4,7 @@
 #   run_dir: training run (args.json + agent_best.pt) -> learned policy via run_policy
 #   nav2   : the same world/task with stock Nav2 (run_scenario), for the side-by-side
 #   gui    : 1 to open gzclient (for screen recording)
+#   env DRIVER=trained: the training env's local controller drives PROCEED instead of Nav2 MPPI
 WORLD=$1; TASK=$2; OUT=$3; RUN=$4; GUI=${5:-0}; DOMAIN=${DOMAIN:-44}
 N=${TASK#n}; N=${N%%_*}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -45,5 +46,5 @@ sleep 3
 if [ "$RUN" = nav2 ]; then
   timeout 1200 ros2 run fleet_scenarios run_scenario --world "$WORLD" --task "$TASK" --out "$OUT" 2>&1 | grep "done:"
 else
-  timeout 1200 ros2 run fleet_scenarios run_policy --world "$WORLD" --task "$TASK" --out "$OUT" --run "$RUN" 2>&1 | grep -E "done:|Error|Traceback"
+  timeout 1200 ros2 run fleet_scenarios run_policy --world "$WORLD" --task "$TASK" --out "$OUT" --run "$RUN" --driver "${DRIVER:-nav2}" 2>&1 | grep -E "done:|Error|Traceback"
 fi
