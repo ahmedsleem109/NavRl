@@ -15,6 +15,13 @@ The policy acts at 5 Hz per robot with a discrete coordination action:
   0 PROCEED  - the local stack drives towards the goal
   1 YIELD    - stop
   2 BACK_OFF - the local stack drives *away* from the goal along free space (retreat)
+  3 MAKE_WAY - (make_way=True only) drive to a nearby free spot off every neighbour's planned
+               route, chosen once per decision (as B2's pull-over); needed at 8 robots, where
+               robots waiting in place block doorways and goal spots.
+               With make_way, robots that have arrived ("parked") stay under policy control:
+               YIELD holds, MAKE_WAY moves aside, PROCEED drives back to the goal spot; reaching
+               the goal stays latched for success. Parked non-cooperative robots stay frozen
+               (plain Nav2 sits at its goal).
 
 Multi-vendor site options (all off by default = the homogeneous R4/R5 setup):
   fleet     robot types drawn per robot per episode (sizes, speeds, accelerations differ).
@@ -37,8 +44,8 @@ from navrl.sim2d import maps
 from navrl.sim2d.controller import ROBOTS, ControllerParams
 from navrl.sim2d.planner import GridPlanner
 
-PROCEED, YIELD, BACK_OFF = 0, 1, 2
-N_ACTIONS = 3
+PROCEED, YIELD, BACK_OFF, MAKE_WAY = 0, 1, 2, 3
+N_ACTIONS = 3        # default action set; make_way=True adds MAKE_WAY (env.n_actions = 4)
 K_NEIGH = 3          # neighbours in the observation
 SENSE = 4.0          # m, neighbour sensing range
 
@@ -101,7 +108,8 @@ def env_kwargs(args: dict) -> dict:
     fleet = args.get("fleet") or None
     pu, ml = args.get("p_uncoop", 0.0), args.get("msg_loss", 0.0)
     ext = bool((fleet and len(fleet) > 1) or pu > 0 or ml > 0 or args.get("ext_obs", False))
-    return dict(fleet=fleet, p_uncoop=pu, msg_loss=ml, ext_obs=ext)
+    return dict(fleet=fleet, p_uncoop=pu, msg_loss=ml, ext_obs=ext,
+                make_way=bool(args.get("make_way", False)))
 
 
 class BatchedEnv:
@@ -109,13 +117,15 @@ class BatchedEnv:
                  device: str = "cuda", params: ControllerParams | None = None, seed: int = 0,
                  decision_hz: float = 5.0, dt: float = 0.05, goal_tol: float = 0.2,
                  timeout: float | None = None, fleet: list[str] | None = None,
-                 p_uncoop: float = 0.0, msg_loss: float = 0.0, ext_obs: bool = False):
+                 p_uncoop: float = 0.0, msg_loss: float = 0.0, ext_obs: bool = False,
+                 make_way: bool = False):
         self.dev = torch.device(device)
         self.spec = ROBOTS[robot]
         self.fleet = list(fleet) if fleet else [robot]
         assert max(ROBOTS[r].radius for r in self.fleet) <= self.spec.radius + 1e-9, \
             "tasks are sampled for `robot`: it must be the largest fleet type"
         self.p_uncoop, self.msg_loss, self.ext_obs = p_uncoop, msg_loss, ext_obs
+        self.n_actions = 4 if make_way else N_ACTIONS
         assert ext_obs or (len(self.fleet) == 1 and p_uncoop == 0 and msg_loss == 0), \
             "fleet / p_uncoop / msg_loss need ext_obs=True"
         # per-type spec table: radius, vx_max, vx_min, wz_max, acc_v, acc_w
@@ -192,6 +202,11 @@ class BatchedEnv:
         self.rad = torch.zeros(E, N, **f32); self.vmax = torch.zeros_like(self.rad)
         self.vmin = torch.zeros_like(self.rad); self.wmax = torch.zeros_like(self.rad)
         self.accv = torch.zeros_like(self.rad); self.accw = torch.zeros_like(self.rad)
+        self.mw_target = torch.zeros(E, N, 2, **f32)
+        # MAKE_WAY candidate offsets: 3 rings x 16 directions
+        ang = torch.arange(16, **f32) * (2 * math.pi / 16)
+        rr = torch.tensor([0.45, 0.9, 1.4], **f32)
+        self.mw_cand = (rr[:, None, None] * torch.stack([ang.cos(), ang.sin()], -1)[None]).reshape(-1, 2)
         self.reset_envs(torch.ones(E, dtype=torch.bool, device=self.dev))
 
     # ------------------------------------------------------------------ lookups
@@ -250,9 +265,67 @@ class BatchedEnv:
         self.d2g[mask] = d[mask]
         self.d2g0[mask] = d[mask]
 
+    def _frozen(self):
+        """Robots that don't move this physics step: arrived and holding (always, without
+        make_way; with it, unless a cooperative parked robot makes way or returns to its spot)."""
+        if self.n_actions <= 3:
+            return self.arrived
+        away = (self.pose[..., :2] - self.goal).norm(dim=-1) > self.goal_tol
+        active = self.coop & ((self.action == MAKE_WAY) | ((self.action == PROCEED) & away))
+        return self.arrived & ~active
+
     def _d2g(self):
         E, N = self.E, self.N
         return self._field_at(self.fidx.view(-1), self.pose[..., :2].reshape(-1, 1, 2)).view(E, N)
+
+    # ------------------------------------------------------------------ make way
+    def _routes(self, n_pts=20, step=0.2):
+        """Planned route of every robot ahead of it: (E, N, n_pts, 2), by descending its field."""
+        E, N = self.E, self.N
+        fi = self.fidx.view(-1)
+        p = self.pose[..., :2].reshape(-1, 2).clone()
+        ex = torch.tensor([0.05, 0.0], device=self.dev); ey = torch.tensor([0.0, 0.05], device=self.dev)
+        out = []
+        for _ in range(n_pts):
+            gx = self._field_at(fi, (p + ex)[:, None])[:, 0] - self._field_at(fi, (p - ex)[:, None])[:, 0]
+            gy = self._field_at(fi, (p + ey)[:, None])[:, 0] - self._field_at(fi, (p - ey)[:, None])[:, 0]
+            g = torch.stack([gx, gy], -1)
+            p = p - step * g / g.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+            out.append(p)
+        return torch.stack(out, 1).view(E, N, n_pts, 2)
+
+    def _make_way_targets(self, who):
+        """For robots in `who` (E, N): a nearby free spot clear of other robots and of the
+        routes of robots that still travel."""
+        e_idx, i_idx = who.nonzero(as_tuple=True)
+        if len(e_idx) == 0:
+            return
+        routes = self._routes()                                         # (E, N, P, 2)
+        M, N = len(e_idx), self.N
+        pos = self.pose[e_idx, i_idx, :2]                               # (M, 2)
+        cand = pos[:, None] + self.mw_cand[None]                        # (M, C, 2)
+        ri = self.rad[e_idx, i_idx]                                     # (M,)
+        clr = self._clear_at(self.map[e_idx], cand)                     # (M, C)
+        wall = clr < ri[:, None] + 0.05
+        # straight-line reachability: midpoint clear too
+        wall |= self._clear_at(self.map[e_idx], (pos[:, None] + cand) / 2) < ri[:, None] + 0.02
+        need = ri[:, None, None] + self.rad[e_idx][:, None, :] + 0.1     # (M, 1, N)
+        other = torch.ones(M, N, dtype=torch.bool, device=self.dev)
+        other[torch.arange(M, device=self.dev), i_idx] = False
+        # distance to the other robots' bodies
+        dpos = (cand[:, :, None] - self.pose[e_idx][:, None, :, :2]).norm(dim=-1)        # (M, C, N)
+        # distance to the other (still travelling) robots' routes
+        rt = routes[e_idx]                                                               # (M, N, P, 2)
+        droute = (cand[:, :, None, None] - rt[:, None]).norm(dim=-1).amin(-1)            # (M, C, N)
+        travelling = (other & ~self.arrived[e_idx])[:, None]
+        pen = (torch.relu(need - dpos) * other[:, None]).sum(-1) * 4.0 \
+            + (torch.relu(need - droute) * travelling).sum(-1) * 3.0
+        score = pen + 0.3 * self.mw_cand.norm(dim=-1)[None]
+        score = torch.where(wall, torch.full_like(score, float("inf")), score)
+        best = score.argmin(-1)
+        ok = torch.isfinite(score.gather(1, best[:, None]))[:, 0]
+        tgt = torch.where(ok[:, None], cand[torch.arange(M, device=self.dev), best], pos)
+        self.mw_target[e_idx, i_idx] = tgt
 
     # ------------------------------------------------------------------ local stack
     def _controller(self, speed_scale):
@@ -300,6 +373,9 @@ class BatchedEnv:
         # final approach: distance to the goal itself (as sim2d's Goal critic)
         near = (self.d2g.view(B) < p.goal_activate)[:, None] & (sign > 0)
         J = torch.where(near, p.Obstacles * rep + p.Goal * (pts[:, :, -1] - self.goal.view(B, 1, 2)).norm(dim=-1), J)
+        if self.n_actions > 3:
+            mw = (self.action.view(B) == MAKE_WAY)[:, None]
+            J = torch.where(mw, p.Obstacles * rep + p.Goal * (pts[:, :, -1] - self.mw_target.view(B, 1, 2)).norm(dim=-1), J)
         J = torch.where(infeasible, torch.full_like(J, float("inf")), J)
         k = J.argmin(-1)
         ok = torch.isfinite(J.gather(1, k[:, None]))[:, 0]
@@ -331,7 +407,8 @@ class BatchedEnv:
         cmd = self._collision_monitor(cmd)
         yield_ = self.action == YIELD
         cmd = torch.where(yield_[..., None], torch.zeros_like(cmd), cmd)
-        cmd = torch.where(self.arrived[..., None], torch.zeros_like(cmd), cmd)
+        frozen = self._frozen()
+        cmd = torch.where(frozen[..., None], torch.zeros_like(cmd), cmd)
         v = torch.clamp(cmd[..., 0], self.vel[..., 0] - self.accv * dt, self.vel[..., 0] + self.accv * dt)
         w = torch.clamp(cmd[..., 1], self.vel[..., 1] - self.accw * dt, self.vel[..., 1] + self.accw * dt)
         x, y, th = self.pose.unbind(-1)
@@ -356,25 +433,31 @@ class BatchedEnv:
             hit_r = touch.any(-1)
             self.contacts += (hit_r & (v[:, i].abs() > 1e-3)).float()
             hit = hit | hit_r
-            moved = ~hit & ~self.arrived[:, i]
+            moved = ~hit & ~frozen[:, i]
             self.pose[:, i, 0] = torch.where(moved, nx[:, i], self.pose[:, i, 0])
             self.pose[:, i, 1] = torch.where(moved, ny[:, i], self.pose[:, i, 1])
-            self.pose[:, i, 2] = torch.where(self.arrived[:, i], self.pose[:, i, 2], th2[:, i])
+            self.pose[:, i, 2] = torch.where(frozen[:, i], self.pose[:, i, 2], th2[:, i])
             self.vel[:, i, 0] = torch.where(moved, v[:, i], torch.zeros_like(v[:, i]))
-            self.vel[:, i, 1] = torch.where(self.arrived[:, i], torch.zeros_like(w[:, i]), w[:, i])
+            self.vel[:, i, 1] = torch.where(frozen[:, i], torch.zeros_like(w[:, i]), w[:, i])
         # goals (not while backing off, as sim2d)
         reach = ((self.pose[..., :2] - self.goal).norm(dim=-1) < self.goal_tol) & ~self.arrived \
             & (self.action != BACK_OFF)
         self.t_goal = torch.where(reach, self.t[:, None] + dt, self.t_goal)
         self.arrived |= reach
-        self.vel[self.arrived] = 0
+        self.vel[self._frozen()] = 0
         self.t += dt
 
     # ------------------------------------------------------------------ RL interface
     def step(self, action, speed_scale=None):
         """action (E, N) long. Returns obs, reward (E, N), done (E,), info."""
         action = torch.where(self.coop, action, torch.full_like(action, PROCEED))  # plain Nav2
-        self.action = torch.where(self.arrived, torch.zeros_like(action), action)
+        if self.n_actions > 3:   # parked cooperative robots keep acting (BACK_OFF -> hold)
+            parked = torch.where(self.coop & (action != BACK_OFF), action, torch.full_like(action, YIELD))
+            self.action = torch.where(self.arrived, parked, action)
+        else:
+            self.action = torch.where(self.arrived, torch.zeros_like(action), action)
+        if self.n_actions > 3:
+            self._make_way_targets(self.action == MAKE_WAY)
         if speed_scale is None:
             speed_scale = torch.ones(self.E, self.N, device=self.dev)
         d_prev = self.d2g.clone()
@@ -444,7 +527,7 @@ class BatchedEnv:
         vj = self.vel[..., 0][:, None].expand(E, N, N).gather(2, jk) / s.vx_max
         dj = (self.d2g[:, None].expand(E, N, N).gather(2, jk) / 10.0).clamp(max=2.0)
         aj = self.arrived[:, None].expand(E, N, N).gather(2, jk).float()
-        actj = torch.nn.functional.one_hot(self.action[:, None].expand(E, N, N).gather(2, jk), N_ACTIONS).float()
+        actj = torch.nn.functional.one_hot(self.action[:, None].expand(E, N, N).gather(2, jk), self.n_actions).float()
         seen = (dk < SENSE).float()
         if self.ext_obs:
             g2 = lambda x: x[:, None].expand(E, N, N).gather(2, jk)
@@ -469,10 +552,13 @@ class BatchedEnv:
     @property
     def obs_dim(self):
         if self.ext_obs:
-            return 2 + 1 + 2 + 4 + 1 + 2 + K_NEIGH * (7 + 3 + N_ACTIONS + 2)
-        return 2 + 1 + 2 + 4 + 1 + K_NEIGH * (8 + N_ACTIONS + 1)
+            return 2 + 1 + 2 + 4 + 1 + 2 + K_NEIGH * (7 + 3 + self.n_actions + 2)
+        return 2 + 1 + 2 + 4 + 1 + K_NEIGH * (8 + self.n_actions + 1)
 
     @property
     def learners(self):
-        """Robots whose actions are trained: cooperative and not yet arrived."""
+        """Robots whose actions are trained: cooperative and not yet arrived (with make_way,
+        parked robots act too)."""
+        if self.n_actions > 3:
+            return self.coop.clone()
         return self.coop & ~self.arrived

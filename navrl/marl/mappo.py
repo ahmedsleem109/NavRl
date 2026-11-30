@@ -64,10 +64,10 @@ def mlp(i, o, h=256):
 
 
 class Agent(nn.Module):
-    def __init__(self, obs_dim, n_robots):
+    def __init__(self, obs_dim, n_robots, n_actions=N_ACTIONS):
         super().__init__()
         self.norm = RunningNorm(obs_dim)
-        self.actor = mlp(obs_dim, N_ACTIONS)
+        self.actor = mlp(obs_dim, n_actions)
         self.critic = mlp(obs_dim * n_robots, 1)
         nn.init.orthogonal_(self.actor[-1].weight, 0.01)
         nn.init.zeros_(self.actor[-1].bias)
@@ -172,7 +172,7 @@ def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=p
                 opt.step()
         # log
         acts = buf_act[buf_mask.bool()]
-        frac = torch.bincount(acts, minlength=N_ACTIONS).float() / max(1, acts.numel())
+        frac = torch.bincount(acts, minlength=env.n_actions).float() / max(1, acts.numel())
         ms = [x for x in stats["makespan"] if x == x]
         row = dict(update=upd, agent_steps=upd * E * N * T, eps=len(stats["success"]),
                    success=sum(stats["success"]) / max(1, len(stats["success"])),
@@ -180,6 +180,7 @@ def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=p
                    makespan=sum(ms) / len(ms) if ms else float("nan"),
                    contacts=sum(stats["contacts"]) / max(1, len(stats["contacts"])),
                    p_proceed=frac[0].item(), p_yield=frac[1].item(), p_backoff=frac[2].item(),
+                   p_makeway=frac[3].item() if len(frac) > 3 else 0.0,
                    entropy=ent.item(), vloss=vl.item(),
                    sps=E * N * T / (time.time() - t0), minutes=(time.time() - t_start) / 60,
                    gpu_temp=gpu_temp(), cooled_min=cooled / 60)

@@ -23,6 +23,7 @@ if __name__ == "__main__":
     ap.add_argument("--fleet", nargs="+", help="mixed fleet robot types, e.g. burger waffle delivery")
     ap.add_argument("--p-uncoop", type=float, default=0.0, help="P(robot is plain Nav2, no messages)")
     ap.add_argument("--msg-loss", type=float, default=0.0, help="max per-episode message-loss rate")
+    ap.add_argument("--make-way", action="store_true", help="4th action MAKE_WAY (pull over)")
     ap.add_argument("--ext-obs", action="store_true", help="extended observation even if homogeneous")
     ap.add_argument("--out", default="runs/r4_corridor")
     a = ap.parse_args()
@@ -34,7 +35,7 @@ if __name__ == "__main__":
     ekw = env_kwargs(vars(a))
     env = BatchedEnv(train_ts, a.envs, seed=a.seed, **ekw)
     eval_env = BatchedEnv(eval_ts, 256, seed=a.seed + 1, **ekw)
-    agent = Agent(env.obs_dim, env.N).to(env.dev)
+    agent = Agent(env.obs_dim, env.N, env.n_actions).to(env.dev)
     if a.init:
         sd = {k: v for k, v in torch.load(a.init).items() if not k.startswith("critic.")}
         agent.load_state_dict(sd, strict=False)
@@ -46,7 +47,7 @@ if __name__ == "__main__":
                                extrasaction="ignore"); w.writeheader()
         w.writerow(row); f.flush()
         keys = ["update", "agent_steps", "success", "makespan", "p_proceed", "p_yield", "p_backoff",
-                "entropy", "sps", "minutes", "gpu_temp", "eval_success", "eval_makespan"]
+                "p_makeway", "entropy", "sps", "minutes", "gpu_temp", "eval_success", "eval_makespan"]
         print(" ".join(f"{k}={row[k]:.3g}" if isinstance(row[k], float) else f"{k}={row[k]}"
                        for k in keys if k in row), flush=True)
     train(env, agent, PPOConfig(), int(a.steps), log=log,

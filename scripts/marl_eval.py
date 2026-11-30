@@ -20,7 +20,7 @@ if __name__ == "__main__":
     for name, seed0, n in [("train tasks", 1000, args["tasks"]), ("held-out tasks", 5000, 256)]:
         ts = [make_taskset(args["scenario"], w, args["robots"], n, seed0=seed0) for w in args["width"]]
         env = BatchedEnv(ts, a.envs, seed=7, **ekw)
-        agent = Agent(env.obs_dim, env.N).to(env.dev)
+        agent = Agent(env.obs_dim, env.N, env.n_actions).to(env.dev)
         agent.load_state_dict(torch.load(f"{a.run}/{a.ckpt}")); agent.eval()
         for greedy in (True, False):
             r = evaluate(env, agent, greedy=greedy)

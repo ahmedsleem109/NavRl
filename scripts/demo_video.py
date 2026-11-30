@@ -57,7 +57,7 @@ def main():
         ts = make_taskset(args["scenario"], args["width"][0], args["robots"], 1, seed0=seed)
         env = BatchedEnv([ts], 1, seed=seed, **ekw)
         if agent is None:
-            agent = Agent(env.obs_dim, env.N).to(env.dev)
+            agent = Agent(env.obs_dim, env.N, env.n_actions).to(env.dev)
             agent.load_state_dict(torch.load(f"{a.run}/{a.ckpt}")); agent.eval()
         with torch.no_grad():
             learned, ok_l = rollout(env, lambda o: agent.dist(o).sample(), env.timeout)
