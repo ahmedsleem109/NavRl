@@ -18,16 +18,21 @@ if __name__ == "__main__":
     ap.add_argument("--tasks", type=int, default=256, help="training tasks per width")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max-temp", type=float, default=78.0, help="pause training at this GPU temp (C)")
+    ap.add_argument("--init", help="agent.pt to warm-start the actor (and obs norm) from; critic is fresh")
+    ap.add_argument("--eval-greedy", action="store_true", help="greedy eval (default: sampled, as deployed)")
     ap.add_argument("--out", default="runs/r4_corridor")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     json.dump(vars(a), open(f"{a.out}/args.json", "w"), indent=1)
     torch.manual_seed(a.seed)
     train_ts = [make_taskset(a.scenario, w, a.robots, a.tasks, seed0=1000) for w in a.width]
-    eval_ts = [make_taskset(a.scenario, w, a.robots, 64, seed0=5000) for w in a.width]  # held out
+    eval_ts = [make_taskset(a.scenario, w, a.robots, 256, seed0=5000) for w in a.width]  # held out
     env = BatchedEnv(train_ts, a.envs, seed=a.seed)
     eval_env = BatchedEnv(eval_ts, 256, seed=a.seed + 1)
     agent = Agent(env.obs_dim, env.N).to(env.dev)
+    if a.init:
+        sd = {k: v for k, v in torch.load(a.init).items() if not k.startswith("critic.")}
+        agent.load_state_dict(sd, strict=False)
     f = open(f"{a.out}/log.csv", "w", newline=""); w = None
     def log(row):
         global w
@@ -40,5 +45,5 @@ if __name__ == "__main__":
         print(" ".join(f"{k}={row[k]:.3g}" if isinstance(row[k], float) else f"{k}={row[k]}"
                        for k in keys if k in row), flush=True)
     train(env, agent, PPOConfig(), int(a.steps), log=log,
-          eval_fn=lambda ag: evaluate(eval_env, ag), eval_every=10, ckpt=f"{a.out}/agent.pt",
+          eval_fn=lambda ag: evaluate(eval_env, ag, greedy=a.eval_greedy), eval_every=10, ckpt=f"{a.out}/agent.pt",
           max_temp=a.max_temp, resume_temp=a.max_temp - 3)

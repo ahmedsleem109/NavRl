@@ -91,6 +91,7 @@ class PPOConfig:
     ent: float = 0.01
     vf: float = 0.5
     max_grad: float = 0.5
+    anneal: bool = True        # linear lr decay to 0 (stops the late-training slip seen in R5 v2)
 
 
 def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=print,
@@ -111,8 +112,12 @@ def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=p
     stats = {"success": [], "makespan": [], "contacts": [], "frac": []}
     t_start = time.time()
     cooled = 0.0
+    best = -1.0
     for upd in range(1, n_updates + 1):
         cooled += cool_down(max_temp, resume_temp, log=lambda r: print(f"GPU {r['cooling']:.0f} C: pausing", flush=True))
+        if cfg.anneal:
+            for g in opt.param_groups:
+                g["lr"] = cfg.lr * (1.0 - (upd - 1) / n_updates)
         t0 = time.time()
         with torch.no_grad():
             for t in range(T):
@@ -182,6 +187,9 @@ def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=p
             row.update(eval_fn(agent))
             if ckpt:
                 torch.save(agent.state_dict(), ckpt)
+                if row.get("eval_success", -1) > best:
+                    best = row["eval_success"]
+                    torch.save(agent.state_dict(), ckpt.replace(".pt", "_best.pt"))
         log(row)
         stats = {k: [] for k in stats}
     return agent
