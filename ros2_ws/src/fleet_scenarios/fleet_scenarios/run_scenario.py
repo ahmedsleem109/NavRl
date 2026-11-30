@@ -4,11 +4,16 @@ ros2 run fleet_scenarios run_scenario --world corridor_swap_w110 --task n2_s0 --
 
 Aborted goals are re-sent (an operator would retry; the 2D env retries forever too) until
 the episode timeout (90 + 30 * N s of sim time, as in sim2d).
+
+Health/audit data saved with the episode: per-robot controller stalls ("Failed to make
+progress", recovered by the BT without an abort) and missed control cycles from /rosout, and
+the real-time factor (sim time / wall time).
 """
 import argparse
 import json
 import math
 import os
+import time
 
 import numpy as np
 import rclpy
@@ -17,6 +22,7 @@ from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import Log
 from rclpy.action import ActionClient
 from rclpy.node import Node
 
@@ -41,7 +47,11 @@ class Runner(Node):
         self.nav_clients = [ActionClient(self, NavigateToPose, f"/robot{i}/navigate_to_pose") for i in range(self.n)]
         for i in range(self.n):
             self.create_subscription(Odometry, f"/robot{i}/odom", lambda m, i=i: self._odom(i, m), 10)
+        self.stalls = np.zeros(self.n, int)
+        self.missed = np.zeros(self.n, int)
+        self.create_subscription(Log, "/rosout", self._log, 100)
         self.t0 = None
+        self.wall0 = None
         self.handles = [None] * self.n
         self.create_timer(0.1, self._tick)
 
@@ -52,6 +62,21 @@ class Runner(Node):
         p, q = m.pose.pose.position, m.pose.pose.orientation
         self.pose[i] = (p.x, p.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2)))
         self.vel[i] = (m.twist.twist.linear.x, m.twist.twist.angular.z)
+
+    def _log(self, m):
+        # names look like "robot3.controller_server"
+        if self.t0 is None or not m.name.endswith("controller_server") or not m.name.startswith("robot"):
+            return
+        try:
+            i = int(m.name.split(".")[0][5:])
+        except ValueError:
+            return
+        if i >= self.n:
+            return
+        if "Failed to make progress" in m.msg:
+            self.stalls[i] += 1
+        elif "Control loop missed" in m.msg:
+            self.missed[i] += 1
 
     def send(self, i):
         g = NavigateToPose.Goal()
@@ -89,6 +114,7 @@ class Runner(Node):
         if self.t0 is None:
             if all(c.server_is_ready() for c in self.nav_clients) and self.now() > 0:
                 self.t0 = self.now()
+                self.wall0 = time.time()
                 for i in range(self.n):
                     self.send(i)
             return
@@ -129,10 +155,14 @@ def main():
     np.savez_compressed(a.out, **{k: np.asarray(v) for k, v in node.log.items()},
                         goals=node.goals, retries=node.retries,
                         goal_events=np.asarray(node.goal_events).reshape(-1, 2),
+                        stalls=node.stalls, missed=node.missed,
+                        rtf=(node.now() - node.t0) / max(time.time() - node.wall0, 1e-9)
+                        if node.t0 is not None else np.nan,
                         meta=json.dumps({"world": a.world, "task": a.task, "n": n,
                                          "scenario": meta["scenario"], "width": meta["width"],
                                          "timeout": timeout}))
-    node.get_logger().info(f"done: reached {int(node.done.sum())}/{n}, retries {node.retries.tolist()}")
+    node.get_logger().info(f"done: reached {int(node.done.sum())}/{n}, retries {node.retries.tolist()}, "
+                           f"stalls {node.stalls.tolist()}, missed {node.missed.tolist()}")
     node.destroy_node()
     rclpy.shutdown()
 
