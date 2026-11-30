@@ -17,9 +17,8 @@ Each task has a **Done when** line. If a task isn't on this list, it's not in sc
   head-on / intersection meeting
 - A1 solo feasibility filter: 60 Gazebo tasks, each robot clean solo (`docs/a1_solo_feasibility.md`)
 
-## 🔄 Background
-- A2: default Nav2 (B0) on the 60 Gazebo tasks. Reference number for the later Gazebo demo (R9);
-  nothing waits on it. When it finishes: `scripts/a2_report.py results/gazebo/a2_b0` → `docs/`.
+- A2 (partial, stopped on purpose): default Nav2 in Gazebo, 13/13 episodes deadlocked, 0/43 robots
+  reached the goal (`docs/a2_gazebo_b0.md`). Resumable for the Gazebo demo (R9) if needed.
 
 ---
 

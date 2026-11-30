@@ -50,7 +50,10 @@ def episode(f, cache):
         cache[w] = (scn, GridPlanner(scn, WAFFLE_R), tm)
     scn, planner, tm = cache[w]
     task = tm["tasks"][meta["task"]]
-    m = metrics.episode_metrics(to_log(ep, planner), WAFFLE_R, scn.lifelong)
+    log = to_log(ep, planner)
+    m = metrics.episode_metrics(log, WAFFLE_R, scn.lifelong)
+    # min separation between the real collision bodies (metrics' version uses the 0.22 m circle)
+    m["min_separation"] = log["body_gap"]
     n = meta["n"]
     t_goal = np.full(n, meta["timeout"])
     for t, i in ep["goal_events"]:
@@ -74,7 +77,7 @@ def main():
     for f in sorted(glob.glob(os.path.join(a.dir, "*.npz"))):
         eps.append(episode(f, cache))
     lines = ["| world | robots | episodes | success | deadlock | robots reached | makespan / ideal "
-             "(median, successes) | robot time / ideal (median) | collisions | min sep. (m) |",
+             "(median, successes) | robot time / ideal (median) | contacts | min body gap (m) |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     groups = {}
     for m in eps:

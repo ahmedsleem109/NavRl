@@ -8,6 +8,45 @@ from navrl.sim2d import maps
 from navrl.sim2d.planner import GridPlanner
 
 WAFFLE_R = 0.22
+# Gazebo collision geometry of models/waffle_gt.model: base box 0.265 x 0.265 and sensor skirt
+# cylinder r = 0.16, both centred 0.064 m behind base_footprint (wheels stick out < 6 mm more)
+BODY_OFF, BOX_H, SKIRT_R = -0.064, 0.1325, 0.16
+
+
+def _outline(n=48):
+    """Outline points of one robot in its body frame (box perimeter + skirt circle)."""
+    t = np.linspace(-BOX_H, BOX_H, n // 4, endpoint=False)
+    box = np.concatenate([np.c_[t, -np.full_like(t, BOX_H)], np.c_[np.full_like(t, BOX_H), t],
+                          np.c_[-t, np.full_like(t, BOX_H)], np.c_[-np.full_like(t, BOX_H), -t]])
+    a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    circ = SKIRT_R * np.c_[np.cos(a), np.sin(a)]
+    return np.concatenate([box, circ])
+
+
+def _signed_dist(q, c, yaw):
+    """Signed distance from world points q (..., K, 2) to a robot body (centre c, yaw)."""
+    d = q - c[..., None, :]
+    cs, sn = np.cos(yaw)[..., None], np.sin(yaw)[..., None]
+    x, y = cs * d[..., 0] + sn * d[..., 1], -sn * d[..., 0] + cs * d[..., 1]
+    qx, qy = np.abs(x) - BOX_H, np.abs(y) - BOX_H
+    box = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0)
+    return np.minimum(box, np.hypot(x, y) - SKIRT_R)
+
+
+def body_gap(pos, yaw):
+    """Gap (m) between the Gazebo collision bodies of every robot pair over time: (T, N, N),
+    negative = overlap (contact). pos (T, N, 2), yaw (T, N)."""
+    T, N = yaw.shape
+    c = pos + BODY_OFF * np.stack([np.cos(yaw), np.sin(yaw)], -1)
+    ol = _outline()
+    cs, sn = np.cos(yaw)[..., None], np.sin(yaw)[..., None]
+    pts = c[..., None, :] + np.stack([cs * ol[:, 0] - sn * ol[:, 1], sn * ol[:, 0] + cs * ol[:, 1]], -1)
+    gap = np.full((T, N, N), np.inf)
+    for a in range(N):
+        for b in range(N):
+            if a != b:
+                gap[:, a, b] = _signed_dist(pts[:, a], c[:, b], yaw[:, b]).min(-1)
+    return np.minimum(gap, gap.transpose(0, 2, 1))
 
 
 def to_log(ep, planner):
@@ -15,15 +54,17 @@ def to_log(ep, planner):
     goals = ep["goals"]
     d2g = np.stack([planner.geodesic(goals[i], pos[:, i]) for i in range(N)], 1)
     ge = [(float(t), int(i)) for t, i in ep["goal_events"]]
-    # contact = centres closer than the waffle footprint allows
+    # contact = the Gazebo collision bodies overlap (from logged poses; 10 Hz log)
     coll = []
-    dist = np.linalg.norm(pos[:, :, None] - pos[:, None], axis=-1)
+    gap = body_gap(pos, ep["yaw"])
     for a in range(N):
         for b in range(a + 1, N):
-            c = dist[:, a, b] < 2 * 0.17
-            coll += [(float(ep["t"][k]), a, b) for k in np.nonzero(c[1:] & ~c[:-1])[0] + 1]
+            c = gap[:, a, b] < 0
+            coll += [(float(ep["t"][k]), a, b) for k in np.nonzero(c & ~np.r_[False, c[:-1]])[0]]
+    iu = np.triu_indices(N, 1)
     return dict(t=ep["t"], pos=pos, v=ep["v"], d2g=d2g, goal_idx=np.zeros((T, N), int),
-                active=ep["active"], events={"goal": ge, "collision": coll})
+                active=ep["active"], events={"goal": ge, "collision": coll},
+                body_gap=float(gap[:, iu[0], iu[1]].min()) if N > 1 else np.nan)
 
 
 if __name__ == "__main__":
