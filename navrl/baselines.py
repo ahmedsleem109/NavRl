@@ -28,7 +28,9 @@ PASS_WIDTH = {"burger": 1.1, "waffle": 1.8}
 # success 0.44 -> 0.78, lifelong throughput 157 -> 357 goals/h vs. defaults, 0 collisions.
 B1_PARAMS = ControllerParams(PathFollow=3.0, PathAlign=0.5, Obstacles=0.5, collision_margin=0.05)
 # B1 is tuned per robot (scripts/tune_b1.py --robot ...); burger = the values above
-B1_BY_ROBOT = {"burger": B1_PARAMS, "waffle": None}
+B1_BY_ROBOT = {"burger": B1_PARAMS,
+               # results/b1_tuning_waffle (widths 1.1 / 1.8, 4 robots, tuning seeds 100+)
+               "waffle": ControllerParams(PathFollow=8.0, PathAlign=2.0, Obstacles=0.5, collision_margin=0.05)}
 
 
 def path_ahead(sim: Sim, i: int, length: float = 3.0) -> np.ndarray:
