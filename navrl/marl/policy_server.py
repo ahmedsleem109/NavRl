@@ -79,7 +79,8 @@ def main():
     args = json.load(open(f"{a.run}/args.json"))
     ekw = env_kwargs(args)
     ts = taskset_from_gazebo(a.task_file, a.task, a.robot)
-    env = BatchedEnv([ts], 1, device="cpu", seed=a.seed, **{**ekw, "p_uncoop": 0.0, "msg_loss": 0.0})
+    env = BatchedEnv([ts], 1, device="cpu", seed=a.seed, **{**ekw, "p_uncoop": 0.0, "msg_loss": 0.0,
+                                                                  "act_delay": 0.0, "obs_noise": 0.0})
     # every Gazebo robot is of type `robot`, cooperative, no message loss
     k = env.fleet.index(a.robot)
     env.rtype[:] = k
@@ -87,6 +88,7 @@ def main():
     env.loss_rate[:] = 0.0
     sp = env.spec_tab[env.rtype]
     env.rad, env.vmax, env.vmin, env.wmax, env.accv, env.accw = sp.unbind(-1)
+    env.boff, env.brad = env.body_tab[env.rtype].unbind(-1)
     agent = Agent(env.obs_dim, env.N, env.n_actions)
     agent.load_state_dict(torch.load(f"{a.run}/{a.ckpt}", map_location="cpu"))
     agent.eval()

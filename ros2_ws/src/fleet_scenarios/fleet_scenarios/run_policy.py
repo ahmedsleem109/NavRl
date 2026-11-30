@@ -41,7 +41,7 @@ REPO = os.environ.get("NAVRL_REPO", os.path.expanduser("~/navRl"))
 
 class PolicyRunner(Runner):
     def __init__(self, starts, goals, timeout, server_cmd, decision_dt=0.2, ctrl_dt=0.05,
-                 driver="nav2"):
+                 driver="nav2", smooth=0.2):
         super().__init__(starts, goals, timeout)
         self.srv = subprocess.Popen(server_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     text=True, cwd=REPO)
@@ -53,6 +53,11 @@ class PolicyRunner(Runner):
         self.action = np.zeros(self.n, int)
         self.gate = np.array(["nav2"] * self.n, dtype=object)   # nav2 | zero | cmd
         self.cmd = np.zeros((self.n, 2))
+        # low-pass on the trained controller's commands (like Nav2's velocity smoother): its
+        # argmin over 77 samples flips between near-equal options every tick under Gazebo's
+        # odometry jitter; unsmoothed, the robots shuddered in place (smoke test trained2)
+        self.smooth = smooth
+        self.cmd_f = np.zeros((self.n, 2))
         self.nav_active = np.zeros(self.n, bool)
         self.resend_at = np.zeros(self.n)
         self.seq = np.zeros(self.n, int)
@@ -126,6 +131,7 @@ class PolicyRunner(Runner):
         out = json.loads(self.srv.stdout.readline())
         self.action = np.array(out["action"], int)
         self.cmd = np.array(out["cmd"], float)
+        self.cmd_f = self.smooth * self.cmd_f + (1 - self.smooth) * self.cmd if self.smooth > 0 else self.cmd
         for i in range(self.n):
             a = self.action[i]
             at_goal = np.linalg.norm(self.pose[i][:2] - self.goals[i]) < self.goal_tol
@@ -134,14 +140,14 @@ class PolicyRunner(Runner):
                 self._publish(i, 0.0, 0.0)
             elif a == PROCEED and self.driver == "trained":
                 self.gate[i] = "cmd"
-                self._publish(i, *self.cmd[i])
+                self._publish(i, *self.cmd_f[i])
             elif a == PROCEED:
                 self.gate[i] = "nav2"
                 if not self.nav_active[i] and self.now() >= self.resend_at[i] and not at_goal:
                     self.send_goal(i)
             else:   # BACK_OFF / MAKE_WAY: the trained local controller drives
                 self.gate[i] = "cmd"
-                self._publish(i, *self.cmd[i])
+                self._publish(i, *self.cmd_f[i])
 
     def _tick(self):   # 10 Hz: start, logging
         if self.t0 is None:
@@ -160,6 +166,8 @@ class PolicyRunner(Runner):
         L["w"].append(self.vel[:, 1].copy())
         L["active"].append(~self.done)
         L["action"].append(self.action.copy())
+        L.setdefault("cmd", []).append(self.cmd.copy())
+        L.setdefault("gate", []).append(np.array([{"nav2": 0, "zero": 1, "cmd": 2}[g] for g in self.gate]))
 
     def close(self):
         try:
@@ -179,6 +187,8 @@ def main():
     ap.add_argument("--python", default=os.path.join(REPO, ".venv-gpu/bin/python"))
     ap.add_argument("--timeout", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--smooth", type=float, default=0.8,
+                    help="low-pass factor per 50 ms tick on manoeuvre commands (0 = off; 0.8 ~ 0.22 s)")
     ap.add_argument("--driver", default="nav2", choices=["nav2", "trained"],
                     help="who drives PROCEED: Nav2 (MPPI) or the training env's local controller")
     a, ros_args = ap.parse_known_args()
@@ -191,7 +201,7 @@ def main():
     cmd = [a.python, "-m", "navrl.marl.policy_server", "--run", os.path.abspath(a.run), "--ckpt", a.ckpt,
            "--task-file", task_file, "--task", a.task, "--seed", str(a.seed)]
     rclpy.init(args=ros_args)
-    node = PolicyRunner(task["starts"], task["goals"], timeout, cmd, driver=a.driver)
+    node = PolicyRunner(task["starts"], task["goals"], timeout, cmd, driver=a.driver, smooth=a.smooth)
     try:
         while rclpy.ok() and not node.finished():
             rclpy.spin_once(node, timeout_sec=0.05)

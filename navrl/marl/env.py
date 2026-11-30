@@ -31,6 +31,17 @@ Multi-vendor site options (all off by default = the homogeneous R4/R5 setup):
   msg_loss  per-episode message-loss rate drawn in [0, msg_loss]; each neighbour message is
             dropped independently every decision. A non-cooperative robot = all messages lost.
   ext_obs   observation with size/speed and a "message received" flag (required by the above).
+
+Sim-to-Gazebo options (off by default):
+  body       contacts use the real body, not the planning circle at the wheel axis: the waffle's
+             collision box (0.265 m) + skirt sit 0.064 m behind base_footprint, enclosed by a
+             0.19 m circle around the body centre. A move (translation *and* turn) that pushes a
+             body into a wall or another body is rejected, so robots can wedge as in Gazebo
+             (first Gazebo transfer: head-on robots turned, jammed and never got free; with the
+             axis circle turning in place is always free). Planning still uses the 0.22 m circle.
+  act_delay  probability that a robot keeps its previous action for one more decision
+             (latency / debouncing in the deployed bridge)
+  obs_noise  std (m) of pose noise in observations (yaw noise 1.5x that in rad)
 """
 from __future__ import annotations
 
@@ -109,7 +120,13 @@ def env_kwargs(args: dict) -> dict:
     pu, ml = args.get("p_uncoop", 0.0), args.get("msg_loss", 0.0)
     ext = bool((fleet and len(fleet) > 1) or pu > 0 or ml > 0 or args.get("ext_obs", False))
     return dict(fleet=fleet, p_uncoop=pu, msg_loss=ml, ext_obs=ext,
-                make_way=bool(args.get("make_way", False)))
+                make_way=bool(args.get("make_way", False)), body=bool(args.get("body", False)),
+                act_delay=float(args.get("act_delay", 0.0) or 0.0),
+                obs_noise=float(args.get("obs_noise", 0.0) or 0.0))
+
+
+# contact body per robot type: (offset of the body centre along the heading, radius)
+BODY = {"waffle": (-0.064, 0.19), "burger": (-0.032, 0.105), "delivery": (0.0, 0.18)}
 
 
 class BatchedEnv:
@@ -118,7 +135,8 @@ class BatchedEnv:
                  decision_hz: float = 5.0, dt: float = 0.05, goal_tol: float = 0.2,
                  timeout: float | None = None, fleet: list[str] | None = None,
                  p_uncoop: float = 0.0, msg_loss: float = 0.0, ext_obs: bool = False,
-                 make_way: bool = False):
+                 make_way: bool = False, body: bool = False, act_delay: float = 0.0,
+                 obs_noise: float = 0.0):
         self.dev = torch.device(device)
         self.spec = ROBOTS[robot]
         self.fleet = list(fleet) if fleet else [robot]
@@ -126,6 +144,9 @@ class BatchedEnv:
             "tasks are sampled for `robot`: it must be the largest fleet type"
         self.p_uncoop, self.msg_loss, self.ext_obs = p_uncoop, msg_loss, ext_obs
         self.n_actions = 4 if make_way else N_ACTIONS
+        self.body, self.act_delay, self.obs_noise = body, act_delay, obs_noise
+        self.body_tab = torch.tensor([BODY.get(r, (0.0, ROBOTS[r].radius)) if body else (0.0, ROBOTS[r].radius)
+                                      for r in self.fleet], device=self.dev, dtype=torch.float32)
         assert ext_obs or (len(self.fleet) == 1 and p_uncoop == 0 and msg_loss == 0), \
             "fleet / p_uncoop / msg_loss need ext_obs=True"
         # per-type spec table: radius, vx_max, vx_min, wz_max, acc_v, acc_w
@@ -261,6 +282,7 @@ class BatchedEnv:
         self.loss_rate[mask] = torch.rand(k, generator=self.gen, device=self.dev) * self.msg_loss
         sp = self.spec_tab[self.rtype]                               # (E, N, 6)
         self.rad, self.vmax, self.vmin, self.wmax, self.accv, self.accw = sp.unbind(-1)
+        self.boff, self.brad = self.body_tab[self.rtype].unbind(-1)
         d = self._d2g()
         self.d2g[mask] = d[mask]
         self.d2g0[mask] = d[mask]
@@ -418,6 +440,47 @@ class BatchedEnv:
         nx = torch.where(small, x + v * dt * torch.cos(th), x + v / ws * (torch.sin(th2) - torch.sin(th)))
         ny = torch.where(small, y + v * dt * torch.sin(th), y - v / ws * (torch.cos(th2) - torch.cos(th)))
         th2 = (th2 + math.pi) % (2 * math.pi) - math.pi
+        if self.body:
+            self._move_bodies(nx, ny, th2, v, w, frozen)
+        else:
+            self._move_axis_circles(nx, ny, th2, v, w, frozen)
+        # goals (not while backing off, as sim2d)
+        reach = ((self.pose[..., :2] - self.goal).norm(dim=-1) < self.goal_tol) & ~self.arrived \
+            & (self.action != BACK_OFF)
+        self.t_goal = torch.where(reach, self.t[:, None] + dt, self.t_goal)
+        self.arrived |= reach
+        self.vel[self._frozen()] = 0
+        self.t += dt
+
+    def _body_centre(self, x, y, th, off):
+        return torch.stack([x + off * torch.cos(th), y + off * torch.sin(th)], -1)
+
+    def _move_bodies(self, nx, ny, th2, v, w, frozen):
+        """Sequential contact resolution on the real bodies: a move (incl. the turn) is rejected
+        if it pushes the body into a wall or into another body (deeper than before)."""
+        for i in range(self.N):
+            off, rb = self.boff[:, i], self.brad[:, i]
+            c_new = self._body_centre(nx[:, i], ny[:, i], th2[:, i], off)
+            c_old = self._body_centre(self.pose[:, i, 0], self.pose[:, i, 1], self.pose[:, i, 2], off)
+            cl_new = self._clear_at(self.map, c_new[:, None])[:, 0]
+            cl_old = self._clear_at(self.map, c_old[:, None])[:, 0]
+            hit = (cl_new < rb * 0.999) & (cl_new < cl_old - 1e-9)
+            cj = self._body_centre(self.pose[..., 0], self.pose[..., 1], self.pose[..., 2], self.boff)
+            d_new = (cj - c_new[:, None]).norm(dim=-1)
+            d_old = (cj - c_old[:, None]).norm(dim=-1)
+            touch = (d_new < rb[:, None] + self.brad) & (d_new < d_old)
+            touch[:, i] = False
+            hit_r = touch.any(-1)
+            self.contacts += (hit_r & ((v[:, i].abs() > 1e-3) | (w[:, i].abs() > 1e-3))).float()
+            moved = ~(hit | hit_r) & ~frozen[:, i]
+            self.pose[:, i, 0] = torch.where(moved, nx[:, i], self.pose[:, i, 0])
+            self.pose[:, i, 1] = torch.where(moved, ny[:, i], self.pose[:, i, 1])
+            self.pose[:, i, 2] = torch.where(moved, th2[:, i], self.pose[:, i, 2])
+            self.vel[:, i, 0] = torch.where(moved, v[:, i], torch.zeros_like(v[:, i]))
+            self.vel[:, i, 1] = torch.where(moved, w[:, i], torch.zeros_like(w[:, i]))
+
+    def _move_axis_circles(self, nx, ny, th2, v, w, frozen):
+        """Original contact model (planning circle at the wheel axis; turning is always free)."""
         # sequential contact resolution in robot order (as sim2d)
         for i in range(self.N):
             p_new = torch.stack([nx[:, i], ny[:, i]], -1)
@@ -439,17 +502,13 @@ class BatchedEnv:
             self.pose[:, i, 2] = torch.where(frozen[:, i], self.pose[:, i, 2], th2[:, i])
             self.vel[:, i, 0] = torch.where(moved, v[:, i], torch.zeros_like(v[:, i]))
             self.vel[:, i, 1] = torch.where(frozen[:, i], torch.zeros_like(w[:, i]), w[:, i])
-        # goals (not while backing off, as sim2d)
-        reach = ((self.pose[..., :2] - self.goal).norm(dim=-1) < self.goal_tol) & ~self.arrived \
-            & (self.action != BACK_OFF)
-        self.t_goal = torch.where(reach, self.t[:, None] + dt, self.t_goal)
-        self.arrived |= reach
-        self.vel[self._frozen()] = 0
-        self.t += dt
 
     # ------------------------------------------------------------------ RL interface
     def step(self, action, speed_scale=None):
         """action (E, N) long. Returns obs, reward (E, N), done (E,), info."""
+        if self.act_delay > 0:   # latency: some robots act on their previous decision
+            keep = torch.rand(action.shape, generator=self.gen, device=self.dev) < self.act_delay
+            action = torch.where(keep & ~self.arrived, self.action, action)
         action = torch.where(self.coop, action, torch.full_like(action, PROCEED))  # plain Nav2
         if self.n_actions > 3:   # parked cooperative robots keep acting (BACK_OFF -> hold)
             parked = torch.where(self.coop & (action != BACK_OFF), action, torch.full_like(action, YIELD))
@@ -488,6 +547,9 @@ class BatchedEnv:
         E, N, s = self.E, self.N, self.spec
         B = E * N
         pos, yaw = self.pose[..., :2], self.pose[..., 2]
+        if self.obs_noise > 0:
+            pos = pos + self.obs_noise * torch.randn(pos.shape, generator=self.gen, device=self.dev)
+            yaw = yaw + 1.5 * self.obs_noise * torch.randn(yaw.shape, generator=self.gen, device=self.dev)
         fi = self.fidx.view(B)
         p = pos.reshape(B, 2)
         # route direction: negative field gradient

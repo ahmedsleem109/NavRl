@@ -457,6 +457,9 @@
           <!--since gazebo_plugins publish tf topic in global namespace /tf only and it
             cannot be remapped like (namespace/tf) through launch arguments -->
           <remapping>/tf:=tf</remapping>
+          <!-- the policy bridge gates Nav2's cmd_vel; gazebo_ros_diff_drive ignores
+               <command_topic>, the topic must be remapped here -->
+          <remapping>cmd_vel:=cmd_vel_gated</remapping>
         </ros>
 
         <update_rate>30</update_rate>
@@ -473,7 +476,7 @@
         <max_wheel_torque>20</max_wheel_torque>
         <max_wheel_acceleration>1.0</max_wheel_acceleration>
 
-        <command_topic>cmd_vel_gated</command_topic>
+        <command_topic>cmd_vel</command_topic>
 
         <!-- output -->
         <publish_odom>true</publish_odom>
