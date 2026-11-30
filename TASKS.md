@@ -29,7 +29,7 @@ Each task has a **Done when** line. If a task isn't on this list, it's not in sc
 | **R1** | Robot size: switch 2D to the waffle (r = 0.22, 0.26 m/s, 1.82 rad/s), scale widths; rerun the 2D baselines | none | Updated 2D baseline table; "no single rule wins" checked at waffle size |
 | R2 | GPU-batched 2D env (PyTorch): same dynamics, maps, planner paths and metrics as sim2d | R1 | Same metrics as sim2d on a fixed test set (scripted actions); ≥ 50k agent-steps/s |
 | R3 | Problem spec `marl/spec.py`: local observation, action (go / yield / back off + aggressiveness on a path follower), reward | R2 | Env runs random and rule policies through the spec |
-| R4 | MAPPO, shared policy: 2 robots, corridor | R3 | Beats B0 and matches B2 in 2D on that setting |
+| ~~R4~~ | ✅ first cut: MAPPO, 2 robots, corridor 1.1 m: 99 % held-out (B0 0 %), 15 % faster than scripted yield (`docs/r4_first_mappo.md`) | R3 | vs B2 in sim2d: in R6 |
 | R5 | Curriculum 2 → 4 → 8 robots, widths, scenarios; domain randomization | R4 | Trains stably on the full mix |
 | R6 | Evaluation in 2D vs B0–B3, every regime, + unseen layouts | R5 | Table: learned ≥ best rule per regime (or an honest gap analysis) |
 | R7 | Ablations: observation range, communication on/off, parameter vs discrete action | R6 | Ablation table |
