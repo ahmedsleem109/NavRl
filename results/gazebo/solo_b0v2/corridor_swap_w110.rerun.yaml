@@ -1,0 +1,23 @@
+n4_s14:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 26.6
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 30.7
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 80.9
+    retries: 0
+    stalls: 4
+  - robot: 3
+    ok: true
+    time: 25.8
+    retries: 0
+    stalls: 0

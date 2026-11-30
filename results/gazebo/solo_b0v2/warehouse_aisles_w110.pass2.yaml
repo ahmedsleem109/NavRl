@@ -1,0 +1,702 @@
+n3_s1:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 32.6
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 27.5
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 32.5
+    retries: 0
+    stalls: 0
+n3_s3:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 27.5
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 26.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 39.1
+    retries: 0
+    stalls: 0
+n3_s5:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 29.2
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 77.5
+    retries: 0
+    stalls: 4
+  - robot: 2
+    ok: true
+    time: 53.7
+    retries: 0
+    stalls: 0
+n3_s6:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 35.7
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 35.0
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 26.5
+    retries: 0
+    stalls: 0
+n3_s7:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 46.4
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 31.0
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 35.3
+    retries: 0
+    stalls: 0
+n3_s8:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 47.3
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 25.8
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 35.0
+    retries: 0
+    stalls: 0
+n3_s9:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 29.3
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 32.3
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 41.3
+    retries: 0
+    stalls: 0
+n3_s10:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 43.8
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 29.2
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 35.0
+    retries: 0
+    stalls: 0
+n3_s11:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 30.2
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 28.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 46.0
+    retries: 0
+    stalls: 0
+n3_s12:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 45.7
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 33.1
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 31.0
+    retries: 0
+    stalls: 0
+n3_s13:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 37.4
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 46.0
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 55.8
+    retries: 0
+    stalls: 0
+n3_s14:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 34.8
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 39.6
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 37.6
+    retries: 0
+    stalls: 0
+n3_s15:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 27.8
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 30.2
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 36.7
+    retries: 0
+    stalls: 0
+n3_s17:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 36.5
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 32.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 39.2
+    retries: 0
+    stalls: 0
+n3_s18:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 40.2
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 32.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 33.2
+    retries: 0
+    stalls: 0
+n3_s19:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 24.5
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 25.4
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 34.0
+    retries: 0
+    stalls: 0
+n4_s1:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 33.8
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 27.3
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 29.4
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 30.0
+    retries: 0
+    stalls: 0
+n4_s2:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 40.8
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 28.4
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 37.5
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 34.9
+    retries: 0
+    stalls: 0
+n4_s3:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 35.1
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 28.2
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 29.7
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 30.0
+    retries: 0
+    stalls: 0
+n4_s4:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 31.7
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 40.2
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 36.8
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 29.3
+    retries: 0
+    stalls: 0
+n4_s5:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 31.4
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 22.2
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 35.0
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 33.1
+    retries: 0
+    stalls: 0
+n4_s6:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 45.2
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 81.9
+    retries: 0
+    stalls: 4
+  - robot: 2
+    ok: true
+    time: 54.0
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 29.1
+    retries: 0
+    stalls: 0
+n4_s7:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 38.2
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 35.3
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 46.8
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 39.9
+    retries: 0
+    stalls: 0
+n4_s8:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 42.0
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 35.4
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 30.8
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 37.1
+    retries: 0
+    stalls: 0
+n4_s9:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 24.5
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 23.2
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 21.7
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 26.2
+    retries: 0
+    stalls: 0
+n4_s11:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 24.3
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 28.4
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 48.7
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 31.0
+    retries: 0
+    stalls: 0
+n4_s12:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 39.0
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 51.0
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 28.0
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 28.0
+    retries: 0
+    stalls: 0
+n4_s13:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 36.3
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 46.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 56.5
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 26.3
+    retries: 0
+    stalls: 0
+n4_s14:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 28.8
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 46.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 29.8
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 37.6
+    retries: 0
+    stalls: 0
+n4_s15:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 27.8
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 44.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 29.2
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 31.4
+    retries: 0
+    stalls: 0
+n4_s16:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 35.4
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 34.0
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 49.6
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 33.8
+    retries: 0
+    stalls: 0
+n4_s17:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 31.7
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 40.3
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 30.3
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 31.4
+    retries: 0
+    stalls: 0
+n4_s18:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 24.5
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 29.9
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 49.5
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 40.6
+    retries: 0
+    stalls: 0
+n4_s19:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 33.3
+    retries: 0
+    stalls: 0
+  - robot: 1
+    ok: true
+    time: 30.1
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 33.2
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 39.4
+    retries: 0
+    stalls: 0

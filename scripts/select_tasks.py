@@ -6,11 +6,13 @@ For every robot of every task, the solo run (scripts/gz_solo.sh) is compared wit
 
 path_length is the length of the 2D planner's path (inflated by the robot radius); the initial
 turn is from the start yaw to the path's first heading, the final turn from the path's last
-heading to the goal yaw (direction start -> goal, as sent by run_scenario / solo_check).
+heading to the goal yaw (goal[2], the approach direction).
 
-A task is kept only when, for every robot: the goal was reached, without any abort/retry, and
-time / ideal <= --max-ratio. Tasks with any robot in the borderline band are listed so they
-can be re-run (MPPI is stochastic). The ratio distribution is printed to calibrate --max-ratio.
+A task is kept only when, for every robot and every run: the goal was reached, without any
+abort/retry, without any controller stall ("Failed to make progress", recovered by the BT without
+an abort), and time / ideal <= --max-ratio. Tasks with any robot in the borderline band are
+listed so they can be re-run (MPPI is stochastic). The ratio distribution is printed to
+calibrate --max-ratio.
 
 usage: python scripts/select_tasks.py results/gazebo/solo/*.yaml [--per-group 10] [--max-ratio 1.5]
 writes ros2_ws/src/fleet_scenarios/tasks/selected.yaml  ({world: {n3: [...], n4: [...]}})
@@ -81,6 +83,7 @@ def main():
                 r0["ok"] = r0["ok"] and r1["ok"]
                 r0["time"] = max(r0["time"], r1["time"])
                 r0["retries"] += r1["retries"]
+                r0["stalls"] = r0.get("stalls", 0) + r1.get("stalls", 0)
                 r0["runs"] = r0.get("runs", 1) + 1
     for world, solo in per_world.items():
         meta = yaml.safe_load(open(os.path.join(TASKS_DIR, world + ".yaml")))
@@ -95,13 +98,16 @@ def main():
                 if ideal is None:
                     problems.append(f"r{i} no 2D path"); continue
                 ratio = r["time"] / ideal
-                if r["ok"] and r["retries"] == 0:
+                stalls = r.get("stalls", 0)
+                if r["ok"] and r["retries"] == 0 and stalls == 0:
                     ratios.append(ratio)
                 worst = max(worst, ratio)
                 if not r["ok"]:
                     problems.append(f"r{i} FAIL")
                 elif r["retries"]:
                     problems.append(f"r{i} {r['retries']} abort(s)")
+                elif stalls:
+                    problems.append(f"r{i} {stalls} stall(s) x{ratio:.2f}")
                 elif ratio > a.max_ratio:
                     problems.append(f"r{i} slow x{ratio:.2f} ({r['time']:.0f}s vs {ideal:.0f}s)")
             n = name.split("_")[0]
@@ -119,7 +125,7 @@ def main():
             print(f"{world:24s} {n}: {len(v):2d}/{total} feasible{short}")
     if ratios:
         q = np.percentile(ratios, [10, 50, 90, 95, 99])
-        print(f"\nclean solo runs: n={len(ratios)}  time/ideal p10 {q[0]:.2f}  median {q[1]:.2f}  "
+        print(f"\nclean solo runs (no abort, no stall): n={len(ratios)}  time/ideal p10 {q[0]:.2f}  median {q[1]:.2f}  "
               f"p90 {q[2]:.2f}  p95 {q[3]:.2f}  p99 {q[4]:.2f}  max {max(ratios):.2f}")
         hist, edges = np.histogram(ratios, bins=[0, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5, 1.8, 2.5, 99])
         print("histogram:", "  ".join(f"[{edges[k]:.1f},{edges[k + 1]:.1f}): {hist[k]}"

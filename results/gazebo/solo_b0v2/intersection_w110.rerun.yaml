@@ -1,0 +1,59 @@
+n3_s7:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 45.0
+    retries: 0
+    stalls: 2
+  - robot: 1
+    ok: true
+    time: 30.1
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 27.8
+    retries: 0
+    stalls: 0
+n3_s15:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 45.4
+    retries: 0
+    stalls: 1
+  - robot: 1
+    ok: true
+    time: 31.4
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 29.0
+    retries: 0
+    stalls: 0
+n4_s15:
+  ok: true
+  robots:
+  - robot: 0
+    ok: true
+    time: 50.2
+    retries: 0
+    stalls: 2
+  - robot: 1
+    ok: true
+    time: 27.6
+    retries: 0
+    stalls: 0
+  - robot: 2
+    ok: true
+    time: 28.9
+    retries: 0
+    stalls: 0
+  - robot: 3
+    ok: true
+    time: 29.9
+    retries: 0
+    stalls: 0

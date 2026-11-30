@@ -12,6 +12,7 @@ Each task has a **Done when** line. If a task isn't on this list, it's not in sc
 - Phase 0: MPPI params and speed limit change at runtime in Humble
 - Gazebo benchmark package: worlds, maps, tasks, launch, runner, analyzer
 - Gazebo validation fixes (DDS, scan topic, sensor skirt, MPPI scaling): valid 2- and 4-robot runs
+- **A1** solo feasibility filter: 60 tasks selected, each robot clean solo in 2 runs (`docs/a1_solo_feasibility.md`)
 
 ---
 
@@ -19,8 +20,8 @@ Each task has a **Done when** line. If a task isn't on this list, it's not in sc
 
 | # | Task | Depends on | Done when |
 |---|---|---|---|
-| **A1** | Solo feasibility filter: run each robot of each task alone; replace tasks that fail | none | Every task in `fleet_scenarios/tasks/` passes solo |
-| **A2** | Checkpoint 1 batch (background): default Nav2 (B0), corridor / intersection / aisles × 3–4 robots × 10 seeds | A1 | Results table with deadlock rate, success, throughput |
+| ~~A1~~ | ✅ Solo feasibility filter → `tasks/selected.yaml` | none | Done 2026-11-30 |
+| **A2** | Checkpoint 1 batch (background): default Nav2 (B0), corridor / intersection / aisles × 3–4 robots × the 10 tasks per group in `tasks/selected.yaml` | A1 | Results table with deadlock rate, success, throughput |
 | **A3** | **Decision gate:** do real Nav2 robots deadlock often? Yes → continue. No → narrower or denser scenarios, rerun A2 | A2 | Decision written in `docs/` |
 | A4 | Tuned Nav2 (B1) in Gazebo: small MPPI weight grid, then the same batch as A2 | A3 | B0 vs B1 table |
 | A5 | README + deadlock GIF + results → public GitHub repo | A3 | Repo public |

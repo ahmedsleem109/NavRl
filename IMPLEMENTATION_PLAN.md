@@ -64,7 +64,7 @@ position as complementary, not as a replacement.
 | 1.3 | `fleet_scenarios` ROS package: N namespaced waffles, one Nav2+MPPI stack each, ground-truth localization | **done**, needs validation |
 | 1.4 | Episode script + analyzer (`gz_episode.sh`, `gz_analyze.py`) | **done** |
 | 1.5 | **Validation**: valid 2/3/4-robot runs with no CPU starvation; profile the CPU; reduce the per-robot Nav2 cost if needed (identical for all methods) | next |
-| 1.5b | **Solo feasibility filter**: each robot of each task must reach its goal alone with stock Nav2; tasks that fail solo are replaced (they measure single-robot failure, not coordination) | next |
+| 1.5b | **Solo feasibility filter**: each robot of each task must reach its goal alone with stock Nav2; tasks that fail solo are replaced (they measure single-robot failure, not coordination) | done (`docs/a1_solo_feasibility.md`) |
 | 1.6 | **Checkpoint 1**: B0 vs B1 in Gazebo, corridor / intersection / aisles, 3–4 robots, ≥ 10 seeds. Does real Nav2 deadlock? | |
 | 1.7 | Lifelong mode in Gazebo (goal sequences in task files) | |
 | 1.8 | README, deadlock GIF, results table → public GitHub repo | |
@@ -201,4 +201,5 @@ by both the training env and the ROS node, so features cannot drift between sim 
 - 2026-11-30: Gazebo validation fixes: Cyclone DDS (Fast DDS hung bring-up); per-robot scan topic (local costmaps were empty); TB3 sensor skirt (robots were invisible to each other's lidar: scan plane z=0.15 above the whole robot); kill-all before/after episodes. First valid 2-robot run (corridor 1.4 m): 0 collisions, **head-on deadlock until timeout**
 - 2026-11-30: MPPI ObstaclesCritic `cost_scaling_factor` 10 → 3 to match the costmap (mismatch stalled MPPI in 1.1 m passages). CPU profile, 4 robots: ~75 % idle, gzserver ~60 % of one core, each controller ~11 %, so no starvation. Valid runs: intersection 4 robots → all jam at the centre (deadlock); corridor 1.4 m, 2 robots → head-on deadlock / robot parked on a goal blocks the other
 - Found: some exported starts are infeasible **solo** for stock MPPI (tight turn out of a room corner), which would confound multi-robot results
-- **Next:** (a) solo feasibility filter: run each robot of each task alone (fast, robots in parallel worlds) and keep tasks where all succeed; regenerate seeds if needed; (b) Checkpoint 1 batch (B0, 3 scenarios × 3–4 robots × 10 seeds); (c) Gazebo B1 (MPPI weight tuning)
+- 2026-11-30: A1 solo feasibility filter done. Two fixes first: goal yaw = approach direction (was start→goal; made MPPI stall next to goals) and B0 = Nav2 documented MPPI defaults + waffle limits (was under-sized). 840 solo runs: 0 failures; 23 runs with a controller stall in 12/120 tasks, task-dependent (9/10 repeat); stall-free runs ≤ 1.28× ideal, stalled ≥ 1.29×. 60 tasks selected (10 per world × {3, 4} robots), each robot clean in 2 runs (`docs/a1_solo_feasibility.md`, `tasks/selected.yaml`)
+- **Next:** A2 Checkpoint 1 batch (B0 on the selected tasks); then A3 decision gate (see `TASKS.md`)

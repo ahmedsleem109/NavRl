@@ -5,7 +5,9 @@ ros2 run fleet_scenarios solo_check --world intersection_w110 --tasks n3 n4 --ou
 
 For every task and every robot i, robot0 is teleported to start i, its costmaps are cleared and
 it navigates to goal i. Aborted goals are re-sent until the timeout (as in run_scenario).
-Results (success, time) are written as YAML; the solo time is also the ideal (interaction-free)
+Controller stalls ("Failed to make progress", read from /rosout) are counted per run: the Nav2 BT
+recovers from them without aborting the goal, so they never show up as retries.
+Results (success, time, retries, stalls) are written as YAML; the solo time is also the ideal (interaction-free)
 time-to-goal for that robot, useful for normalized metrics.
 """
 import argparse
@@ -23,6 +25,7 @@ from gazebo_msgs.srv import SetEntityState
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import Log
 from rclpy.action import ActionClient
 from rclpy.node import Node
 
@@ -37,6 +40,12 @@ class Solo(Node):
                       for c in ("local_costmap", "global_costmap")]
         self.pose = None
         self.create_subscription(Odometry, "/robot0/odom", self._odom, 10)
+        self.stalls = 0
+        self.create_subscription(Log, "/rosout", self._log, 100)
+
+    def _log(self, m):
+        if m.name.endswith("controller_server") and "Failed to make progress" in m.msg:
+            self.stalls += 1
 
     def _odom(self, m):
         p = m.pose.pose.position
@@ -75,6 +84,7 @@ class Solo(Node):
 
     def run_one(self, start, goal, timeout, tol=0.25):
         self.place(*start)
+        self.stalls = 0
         t0 = self.now()
         retries = 0
         while self.now() - t0 < timeout:
@@ -121,9 +131,11 @@ def main():
             timeout = 30.0 + 4.0 * float(np.linalg.norm(goal[:2] - start[:2])) / 0.26
             t_wall = time.time()
             ok, t, retries = node.run_one(start, goal, timeout)
-            rows.append({"robot": i, "ok": bool(ok), "time": round(float(t), 1), "retries": retries})
+            rows.append({"robot": i, "ok": bool(ok), "time": round(float(t), 1), "retries": retries,
+                         "stalls": node.stalls})
             node.get_logger().info(f"{a.world} {name} robot{i}: {'OK' if ok else 'FAIL'} "
-                                   f"t={t:.1f}s retries={retries} (wall {time.time() - t_wall:.0f}s)")
+                                   f"t={t:.1f}s retries={retries} stalls={node.stalls} "
+                                   f"(wall {time.time() - t_wall:.0f}s)")
         results[name] = {"ok": all(r["ok"] for r in rows), "robots": rows}
         with open(a.out, "w") as f:  # save after every task, so a crash loses little
             yaml.safe_dump(results, f, sort_keys=False)
