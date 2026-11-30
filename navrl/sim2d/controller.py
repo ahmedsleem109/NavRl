@@ -33,6 +33,9 @@ ROBOTS = {
     "burger": RobotSpec(),
     "waffle": RobotSpec(radius=0.22, vx_max=0.26, vx_min=-0.26, wz_max=1.82, acc_v=2.5, acc_w=3.2,
                         name="waffle"),
+    # a fast mid-size delivery robot (another vendor in mixed fleets); barely reverses
+    "delivery": RobotSpec(radius=0.18, vx_max=0.5, vx_min=-0.1, wz_max=1.5, acc_v=1.5, acc_w=2.5,
+                          name="delivery"),
 }
 
 

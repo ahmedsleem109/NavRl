@@ -5,7 +5,7 @@ python scripts/train_mappo.py --scenario corridor_swap --width 1.1 --robots 2 --
 import argparse, csv, json, os, sys, time
 import torch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from navrl.marl.env import BatchedEnv, make_taskset
+from navrl.marl.env import BatchedEnv, env_kwargs, make_taskset
 from navrl.marl.mappo import Agent, PPOConfig, evaluate, train
 
 if __name__ == "__main__":
@@ -20,6 +20,10 @@ if __name__ == "__main__":
     ap.add_argument("--max-temp", type=float, default=78.0, help="pause training at this GPU temp (C)")
     ap.add_argument("--init", help="agent.pt to warm-start the actor (and obs norm) from; critic is fresh")
     ap.add_argument("--eval-greedy", action="store_true", help="greedy eval (default: sampled, as deployed)")
+    ap.add_argument("--fleet", nargs="+", help="mixed fleet robot types, e.g. burger waffle delivery")
+    ap.add_argument("--p-uncoop", type=float, default=0.0, help="P(robot is plain Nav2, no messages)")
+    ap.add_argument("--msg-loss", type=float, default=0.0, help="max per-episode message-loss rate")
+    ap.add_argument("--ext-obs", action="store_true", help="extended observation even if homogeneous")
     ap.add_argument("--out", default="runs/r4_corridor")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -27,8 +31,9 @@ if __name__ == "__main__":
     torch.manual_seed(a.seed)
     train_ts = [make_taskset(a.scenario, w, a.robots, a.tasks, seed0=1000) for w in a.width]
     eval_ts = [make_taskset(a.scenario, w, a.robots, 256, seed0=5000) for w in a.width]  # held out
-    env = BatchedEnv(train_ts, a.envs, seed=a.seed)
-    eval_env = BatchedEnv(eval_ts, 256, seed=a.seed + 1)
+    ekw = env_kwargs(vars(a))
+    env = BatchedEnv(train_ts, a.envs, seed=a.seed, **ekw)
+    eval_env = BatchedEnv(eval_ts, 256, seed=a.seed + 1, **ekw)
     agent = Agent(env.obs_dim, env.N).to(env.dev)
     if a.init:
         sd = {k: v for k, v in torch.load(a.init).items() if not k.startswith("critic.")}

@@ -2,7 +2,7 @@
 import argparse, os, sys
 import torch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from navrl.marl.env import BatchedEnv, make_taskset, PROCEED, YIELD
+from navrl.marl.env import BatchedEnv, env_kwargs, make_taskset, PROCEED, YIELD
 
 def always(env):
     return torch.zeros(env.E, env.N, dtype=torch.long, device=env.dev)
@@ -25,8 +25,10 @@ def run(env, pol):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--scenario", default="corridor_swap")
     ap.add_argument("--width", type=float, default=1.1); ap.add_argument("--robots", type=int, default=4)
+    ap.add_argument("--fleet", nargs="+"); ap.add_argument("--p-uncoop", type=float, default=0.0)
+    ap.add_argument("--msg-loss", type=float, default=0.0)
     a = ap.parse_args()
-    env = BatchedEnv([make_taskset(a.scenario, a.width, a.robots, 256, seed0=5000)], 256, seed=7)
+    env = BatchedEnv([make_taskset(a.scenario, a.width, a.robots, 256, seed0=5000)], 256, seed=7, **env_kwargs(vars(a)))
     for name, pol in [("always proceed", always), ("sequential priority", sequential)]:
         s, m = run(env, pol)
         print(f"{a.scenario} {a.width} n={a.robots} {name:20s}: success {s:.3f}  makespan {m:.1f}s", flush=True)

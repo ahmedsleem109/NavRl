@@ -121,11 +121,11 @@ def train(env: BatchedEnv, agent: Agent, cfg: PPOConfig, total_steps: int, log=p
         t0 = time.time()
         with torch.no_grad():
             for t in range(T):
-                agent.norm.update(obs[~env.arrived])
+                agent.norm.update(obs[env.learners])
                 d = agent.dist(obs)
                 a = d.sample()
                 buf_obs[t], buf_act[t], buf_logp[t] = obs, a, d.log_prob(a)
-                buf_mask[t] = (~env.arrived).float()
+                buf_mask[t] = env.learners.float()
                 buf_val[t] = agent.value(obs)
                 obs, r, done, info = env.step(a)
                 buf_rew[t] = r[:, 0]

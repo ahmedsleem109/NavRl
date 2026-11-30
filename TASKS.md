@@ -1,21 +1,32 @@
 # Task list
 
-**The gap (fixed 2026-11-30, do not re-plan): decentralized coordination for dense robot traffic in
-narrow shared spaces, where every hand-made rule breaks down.**
-* Evidence: default Nav2 deadlocks 13/13 in Gazebo; in 2D at 8 robots the *best* rule gets 0–50 %
-  (corridor) and 10–70 % (intersection), and switching between rules can't fix it (oracle +7 points).
-  Open-RMF's Interoperability SIG asked for this local layer (no code exists).
-* Not closed by prior work: learned yielding for small teams (ReCoDe); hybrids that fall back to a
-  central planner (RL-MAPF); learned priorities with a central server (MIT RL-RH-PP).
-* **Solved =** at 8 robots in narrow corridors / intersections / aisles: ≥ 90 % success where the best
-  rule gets ≤ 50 %; never worse than the best rule elsewhere; holds on unseen layouts and widths.
-  Evaluated in sim2d vs B0–B3 on identical seeds, then confirmed in Gazebo/Nav2 (transfer evidence).
-* **Stop condition:** no clear win over the best rule at 8 robots within a fixed training budget →
+**The gap (fixed 2026-11-30, framing locked 2026-11-30, do not re-plan): decentralized right-of-way
+for robots from different vendors sharing narrow spaces with no central coordinator, where every
+hand-made rule breaks down.**
+* Who has it: hospitals, airports, factories running delivery / cleaning robots from several
+  vendors. A single-vendor warehouse is *not* the target (its central fleet manager solves it).
+  Open-RMF exists because of this; its traffic negotiation is slow / fails in tight spaces and its
+  Interoperability SIG asked for a local "safety bubble" layer (no code exists).
+* Narrow corridors / intersections / aisles are the test bench: where the problem is hardest.
+* Evidence: default Nav2 deadlocks 13/13 in Gazebo; in 2D (waffle, corridor 1.1 m) the best rule
+  gets 50 % at 4 robots and **every rule gets 0 % at 8 robots** (20 seeds each).
+* Not closed by prior work: learned yielding for small homogeneous teams (ReCoDe); hybrids that
+  fall back to a central planner (RL-MAPF); learned priorities with a central server (MIT RL-RH-PP).
+* **Multi-vendor conditions (part of "solved", not extras):**
+  - mixed fleet: sizes and speeds differ in one scene (burger / waffle / delivery types)
+  - non-cooperative robots: some are plain Nav2 (no messages, don't yield); ours must cope
+  - message loss: neighbours' messages drop at random
+* **Solved =** at 8 robots in narrow corridors / intersections / aisles, under the multi-vendor
+  conditions: >= 90 % success where the best rule gets <= 50 %; never worse than the best rule
+  elsewhere; holds on unseen layouts and widths. Evaluated in sim2d vs B0-B3 on identical seeds,
+  then confirmed in Gazebo/Nav2 (transfer evidence).
+* **Stop condition:** no clear win over the best rule at 8 robots within a fixed training budget ->
   MARL is not worth it for this gap; report that.
 
-**Fixed plan:** (1) density ladder: 4 → 8 robots corridor → 8 robots intersection / aisles;
-(2) fair comparison in sim2d vs B2/B3 on identical seeds; (3) if closed: unseen layouts, message-loss
-robustness, ablations, paper.
+**Fixed plan:** (1) density ladder: 4 → 8 robots corridor → 8 robots intersection / aisles,
+then the same ladder under the multi-vendor conditions (mixed fleet, non-cooperative robots,
+message loss); (2) fair comparison in sim2d vs B2/B3 on identical seeds (sim2d gets per-robot
+specs and plain-Nav2 robots for this); (3) if closed: unseen layouts, ablations, paper.
 
 One list, in order. **Rule: one active task at a time, plus at most one background run.**
 Each task has a **Done when** line. If a task isn't on this list, it's not in scope (see "Later").
@@ -42,7 +53,9 @@ Each task has a **Done when** line. If a task isn't on this list, it's not in sc
 | R2 | GPU-batched 2D env (PyTorch): same dynamics, maps, planner paths and metrics as sim2d | R1 | Same metrics as sim2d on a fixed test set (scripted actions); ≥ 50k agent-steps/s |
 | R3 | Problem spec `marl/spec.py`: local observation, action (go / yield / back off + aggressiveness on a path follower), reward | R2 | Env runs random and rule policies through the spec |
 | ~~R4~~ | ✅ first cut: MAPPO, 2 robots, corridor 1.1 m: 99 % held-out (B0 0 %), 15 % faster than scripted yield (`docs/r4_first_mappo.md`) | R3 | vs B2 in sim2d: in R6 |
-| R5 | Curriculum 2 → 4 → 8 robots, widths, scenarios; domain randomization | R4 | Trains stably on the full mix |
+| R5 | Curriculum 2 → 4 → 8 robots, widths, scenarios; domain randomization (`docs/r5_density_ladder.md`: 4 robots 74 % vs best rule 50 %; 8 robots running) | R4 | Trains stably on the full mix |
+| R5b | Multi-vendor conditions in the GPU env: ✅ mixed fleet (`--fleet`), plain-Nav2 robots (`--p-uncoop`), message loss (`--msg-loss`). Train the ladder with them | R5 | Policy under all three ≥ homogeneous policy − 5 points; rules re-measured under the same conditions |
+| R5c | sim2d: per-robot specs + plain-Nav2 robots + policy bridge (run the trained actor in sim2d) | R5b | Rules and policy on identical seeds and conditions |
 | R6 | Evaluation in 2D vs B0–B3, every regime, + unseen layouts | R5 | Table: learned ≥ best rule per regime (or an honest gap analysis) |
 | R7 | Ablations: observation range, communication on/off, parameter vs discrete action | R6 | Ablation table |
 | R8 | Paper draft (2D results) | R6, R7 | Draft |

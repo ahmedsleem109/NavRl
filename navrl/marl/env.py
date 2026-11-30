@@ -15,6 +15,15 @@ The policy acts at 5 Hz per robot with a discrete coordination action:
   0 PROCEED  - the local stack drives towards the goal
   1 YIELD    - stop
   2 BACK_OFF - the local stack drives *away* from the goal along free space (retreat)
+
+Multi-vendor site options (all off by default = the homogeneous R4/R5 setup):
+  fleet     robot types drawn per robot per episode (sizes, speeds, accelerations differ).
+            Tasks are sampled for the largest type (waffle), so every type fits.
+  p_uncoop  probability that a robot is non-cooperative: plain Nav2 (always PROCEED), sends no
+            messages. Other robots still *sense* it (pose, heading, speed, size).
+  msg_loss  per-episode message-loss rate drawn in [0, msg_loss]; each neighbour message is
+            dropped independently every decision. A non-cooperative robot = all messages lost.
+  ext_obs   observation with size/speed and a "message received" flag (required by the above).
 """
 from __future__ import annotations
 
@@ -87,13 +96,32 @@ def make_taskset(scenario: str, width: float, n: int, n_tasks: int, robot: str =
     return TaskSet(scn, np.array(starts), np.array(goals), np.array(fidx), fields, planner.res)
 
 
+def env_kwargs(args: dict) -> dict:
+    """BatchedEnv multi-vendor options from a run's args (old runs: homogeneous defaults)."""
+    fleet = args.get("fleet") or None
+    pu, ml = args.get("p_uncoop", 0.0), args.get("msg_loss", 0.0)
+    ext = bool((fleet and len(fleet) > 1) or pu > 0 or ml > 0 or args.get("ext_obs", False))
+    return dict(fleet=fleet, p_uncoop=pu, msg_loss=ml, ext_obs=ext)
+
+
 class BatchedEnv:
     def __init__(self, tasksets: list[TaskSet], n_envs: int, robot: str = "waffle",
                  device: str = "cuda", params: ControllerParams | None = None, seed: int = 0,
                  decision_hz: float = 5.0, dt: float = 0.05, goal_tol: float = 0.2,
-                 timeout: float | None = None):
+                 timeout: float | None = None, fleet: list[str] | None = None,
+                 p_uncoop: float = 0.0, msg_loss: float = 0.0, ext_obs: bool = False):
         self.dev = torch.device(device)
         self.spec = ROBOTS[robot]
+        self.fleet = list(fleet) if fleet else [robot]
+        assert max(ROBOTS[r].radius for r in self.fleet) <= self.spec.radius + 1e-9, \
+            "tasks are sampled for `robot`: it must be the largest fleet type"
+        self.p_uncoop, self.msg_loss, self.ext_obs = p_uncoop, msg_loss, ext_obs
+        assert ext_obs or (len(self.fleet) == 1 and p_uncoop == 0 and msg_loss == 0), \
+            "fleet / p_uncoop / msg_loss need ext_obs=True"
+        # per-type spec table: radius, vx_max, vx_min, wz_max, acc_v, acc_w
+        self.spec_tab = torch.tensor([[ROBOTS[r].radius, ROBOTS[r].vx_max, ROBOTS[r].vx_min,
+                                       ROBOTS[r].wz_max, ROBOTS[r].acc_v, ROBOTS[r].acc_w]
+                                      for r in self.fleet], device=self.dev, dtype=torch.float32)
         self.p = params or ControllerParams()
         self.E = n_envs
         self.N = tasksets[0].starts.shape[1]
@@ -158,6 +186,12 @@ class BatchedEnv:
         self.d2g0 = torch.zeros(E, N, **f32)
         self.contacts = torch.zeros(E, **f32)
         self.task = torch.zeros(E, dtype=torch.long, device=self.dev)
+        self.rtype = torch.zeros(E, N, dtype=torch.long, device=self.dev)
+        self.coop = torch.ones(E, N, dtype=torch.bool, device=self.dev)
+        self.loss_rate = torch.zeros(E, **f32)
+        self.rad = torch.zeros(E, N, **f32); self.vmax = torch.zeros_like(self.rad)
+        self.vmin = torch.zeros_like(self.rad); self.wmax = torch.zeros_like(self.rad)
+        self.accv = torch.zeros_like(self.rad); self.accw = torch.zeros_like(self.rad)
         self.reset_envs(torch.ones(E, dtype=torch.bool, device=self.dev))
 
     # ------------------------------------------------------------------ lookups
@@ -206,6 +240,12 @@ class BatchedEnv:
         self.t_goal[mask] = 0
         self.action[mask] = PROCEED
         self.contacts[mask] = 0
+        N = self.N
+        self.rtype[mask] = torch.randint(0, len(self.fleet), (k, N), generator=self.gen, device=self.dev)
+        self.coop[mask] = torch.rand(k, N, generator=self.gen, device=self.dev) >= self.p_uncoop
+        self.loss_rate[mask] = torch.rand(k, generator=self.gen, device=self.dev) * self.msg_loss
+        sp = self.spec_tab[self.rtype]                               # (E, N, 6)
+        self.rad, self.vmax, self.vmin, self.wmax, self.accv, self.accw = sp.unbind(-1)
         d = self._d2g()
         self.d2g[mask] = d[mask]
         self.d2g0[mask] = d[mask]
@@ -220,9 +260,10 @@ class BatchedEnv:
         E, N, p, s = self.E, self.N, self.p, self.spec
         B = E * N
         pose = self.pose.view(B, 3)
-        vmax = s.vx_max * speed_scale.view(B, 1)
-        V = s.vx_min + (vmax - s.vx_min) * self.v_frac            # (B, S)
-        Wc = s.wz_max * self.w_frac.expand(B, -1)                  # (B, S)
+        vmax = self.vmax.view(B, 1) * speed_scale.view(B, 1)
+        vmin = self.vmin.view(B, 1)
+        V = vmin + (vmax - vmin) * self.v_frac                     # (B, S)
+        Wc = self.wmax.view(B, 1) * self.w_frac                    # (B, S)
         # constant-command rollouts in the robot frame: (B, S, Hs)
         th = Wc[..., None] * self.tt
         small = Wc.abs() < 1e-4
@@ -232,7 +273,7 @@ class BatchedEnv:
         c, sn = torch.cos(pose[:, 2])[:, None, None], torch.sin(pose[:, 2])[:, None, None]
         pts = torch.stack([pose[:, 0, None, None] + c * xr - sn * yr,
                            pose[:, 1, None, None] + sn * xr + c * yr], -1)   # (B, S, Hs, 2)
-        r = s.radius + p.collision_margin
+        r = (self.rad.view(B) + p.collision_margin)[:, None, None]  # (B, 1, 1)
         m = self.map.repeat_interleave(N)
         clr = self._clear_at(m, pts) - r
         infeasible = (clr < 0).any(-1)
@@ -243,9 +284,10 @@ class BatchedEnv:
         self_mask = torch.eye(N, dtype=torch.bool, device=self.dev).repeat(E, 1)  # (B, N)
         dist_o = (oth - pose[:, None, :2]).norm(dim=-1)
         valid = ~self_mask & (dist_o < 2.5)
-        d = (pts[:, :, :, None, :] - oth[:, None, None]).norm(dim=-1)  # (B, S, Hs, N)
-        d = torch.where(valid[:, None, None], d, torch.full_like(d, 1e3)).amin(-1)
-        dclr = d - (s.radius + r)
+        rad_o = self.rad[:, None].expand(E, N, N).reshape(B, N)       # other robots' radii
+        d = (pts[:, :, :, None, :] - oth[:, None, None]).norm(dim=-1) - rad_o[:, None, None]
+        d = torch.where(valid[:, None, None], d, torch.full_like(d, 1e3)).amin(-1)  # (B, S, Hs)
+        dclr = d - r
         infeasible |= (dclr < 0).any(-1)
         rep = rep + torch.exp(-dclr.clamp(min=0) / p.repulsion_scale).mean(-1)
         # progress along the planned route; BACK_OFF retreats (sign flipped)
@@ -273,8 +315,9 @@ class BatchedEnv:
         x = c * rel[..., 0] + sn * rel[..., 1]
         y = -sn * rel[..., 0] + c * rel[..., 1]
         eye = torch.eye(N, dtype=torch.bool, device=self.dev)
-        lat = (y.abs() < 2 * s.radius + 0.03) & ~eye & (x > 0)
-        ahead = x - 2 * s.radius
+        rsum = self.rad[:, :, None] + self.rad[:, None, :]          # (E, i, j)
+        lat = (y.abs() < rsum + 0.03) & ~eye & (x > 0)
+        ahead = x - rsum
         stop = (lat & (ahead < stop_x)).any(-1)
         slow = (lat & (ahead < slow_x)).any(-1)
         v = cmd[..., 0]
@@ -289,8 +332,8 @@ class BatchedEnv:
         yield_ = self.action == YIELD
         cmd = torch.where(yield_[..., None], torch.zeros_like(cmd), cmd)
         cmd = torch.where(self.arrived[..., None], torch.zeros_like(cmd), cmd)
-        v = torch.clamp(cmd[..., 0], self.vel[..., 0] - s.acc_v * dt, self.vel[..., 0] + s.acc_v * dt)
-        w = torch.clamp(cmd[..., 1], self.vel[..., 1] - s.acc_w * dt, self.vel[..., 1] + s.acc_w * dt)
+        v = torch.clamp(cmd[..., 0], self.vel[..., 0] - self.accv * dt, self.vel[..., 0] + self.accv * dt)
+        w = torch.clamp(cmd[..., 1], self.vel[..., 1] - self.accw * dt, self.vel[..., 1] + self.accw * dt)
         x, y, th = self.pose.unbind(-1)
         small = w.abs() < 1e-6
         th2 = th + w * dt
@@ -304,11 +347,11 @@ class BatchedEnv:
             p_old = self.pose[:, i, :2]
             c_new = self._clear_at(self.map, p_new[:, None])[:, 0]
             c_old = self._clear_at(self.map, p_old[:, None])[:, 0]
-            hit = (c_new < s.radius * 0.999) & (c_new < c_old - 1e-9)
+            hit = (c_new < self.rad[:, i] * 0.999) & (c_new < c_old - 1e-9)
             others = self.pose[..., :2].clone()
             d_new = (others - p_new[:, None]).norm(dim=-1)
             d_old = (others - p_old[:, None]).norm(dim=-1)
-            touch = (d_new < 2 * s.radius) & (d_new < d_old)
+            touch = (d_new < self.rad[:, i:i + 1] + self.rad) & (d_new < d_old)
             touch[:, i] = False
             hit_r = touch.any(-1)
             self.contacts += (hit_r & (v[:, i].abs() > 1e-3)).float()
@@ -330,6 +373,7 @@ class BatchedEnv:
     # ------------------------------------------------------------------ RL interface
     def step(self, action, speed_scale=None):
         """action (E, N) long. Returns obs, reward (E, N), done (E,), info."""
+        action = torch.where(self.coop, action, torch.full_like(action, PROCEED))  # plain Nav2
         self.action = torch.where(self.arrived, torch.zeros_like(action), action)
         if speed_scale is None:
             speed_scale = torch.ones(self.E, self.N, device=self.dev)
@@ -378,9 +422,11 @@ class BatchedEnv:
         look = torch.tensor([0.0, 0.5, 1.0, 2.0], device=self.dev)
         wpts = p[:, None] + look[None, :, None] * g[:, None]
         width = self._width_at(m, wpts) / 2.0
-        own = torch.cat([self.vel.view(B, 2) / torch.tensor([s.vx_max, s.wz_max], device=self.dev),
+        own = torch.cat([self.vel.view(B, 2) / torch.stack([self.vmax, self.wmax], -1).view(B, 2),
                          (self.d2g.view(B, 1) / 10.0).clamp(max=2.0), g_loc, width,
                          self.arrived.view(B, 1).float()], -1)
+        if self.ext_obs:
+            own = torch.cat([own, self.rad.view(B, 1) / 0.3, self.vmax.view(B, 1) / 0.5], -1)
         # neighbours (K nearest), in the robot frame
         rel = (pos[:, None] - pos[:, :, None])                     # (E, i, j, 2)
         dist = rel.norm(dim=-1)
@@ -400,6 +446,19 @@ class BatchedEnv:
         aj = self.arrived[:, None].expand(E, N, N).gather(2, jk).float()
         actj = torch.nn.functional.one_hot(self.action[:, None].expand(E, N, N).gather(2, jk), N_ACTIONS).float()
         seen = (dk < SENSE).float()
+        if self.ext_obs:
+            g2 = lambda x: x[:, None].expand(E, N, N).gather(2, jk)
+            vj = g2(self.vel[..., 0]) / 0.5                          # sensed speed, m/s scale
+            msg = g2(self.coop) & (torch.rand(E, N, kk, generator=self.gen, device=self.dev)
+                                   >= self.loss_rate[:, None, None])
+            msg = msg.float() * seen
+            sensed = torch.stack([rx / SENSE, ry / SENSE, torch.cos(dyaw), torch.sin(dyaw), vj,
+                                  dk / SENSE, g2(self.rad) / 0.3], -1) * seen[..., None]
+            comm = torch.cat([torch.stack([dj, aj, g2(self.vmax) / 0.5], -1), actj], -1) * msg[..., None]
+            nb = torch.cat([sensed, comm, msg[..., None], seen[..., None]], -1)
+            if kk < K:
+                nb = torch.cat([nb, torch.zeros(E, N, K - kk, nb.shape[-1], device=self.dev)], 2)
+            return torch.cat([own.view(E, N, -1), nb.view(E, N, -1)], -1)
         nb = torch.cat([torch.stack([rx / SENSE, ry / SENSE, torch.cos(dyaw), torch.sin(dyaw), vj, dj, aj,
                                      dk / SENSE], -1), actj], -1) * seen[..., None]
         nb = torch.cat([nb, seen[..., None]], -1)                  # (E, N, kk, F)
@@ -409,4 +468,11 @@ class BatchedEnv:
 
     @property
     def obs_dim(self):
+        if self.ext_obs:
+            return 2 + 1 + 2 + 4 + 1 + 2 + K_NEIGH * (7 + 3 + N_ACTIONS + 2)
         return 2 + 1 + 2 + 4 + 1 + K_NEIGH * (8 + N_ACTIONS + 1)
+
+    @property
+    def learners(self):
+        """Robots whose actions are trained: cooperative and not yet arrived."""
+        return self.coop & ~self.arrived
