@@ -1,0 +1,42 @@
+"""Train MAPPO in the GPU env.
+
+python scripts/train_mappo.py --scenario corridor_swap --width 1.1 --robots 2 --steps 20e6 --out runs/r4_corridor
+"""
+import argparse, csv, json, os, sys, time
+import torch
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from navrl.marl.env import BatchedEnv, make_taskset
+from navrl.marl.mappo import Agent, PPOConfig, evaluate, train
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scenario", default="corridor_swap")
+    ap.add_argument("--width", type=float, nargs="+", default=[1.1])
+    ap.add_argument("--robots", type=int, default=2)
+    ap.add_argument("--envs", type=int, default=2048)
+    ap.add_argument("--steps", type=float, default=20e6)
+    ap.add_argument("--tasks", type=int, default=256, help="training tasks per width")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out", default="runs/r4_corridor")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    json.dump(vars(a), open(f"{a.out}/args.json", "w"), indent=1)
+    torch.manual_seed(a.seed)
+    train_ts = [make_taskset(a.scenario, w, a.robots, a.tasks, seed0=1000) for w in a.width]
+    eval_ts = [make_taskset(a.scenario, w, a.robots, 64, seed0=5000) for w in a.width]  # held out
+    env = BatchedEnv(train_ts, a.envs, seed=a.seed)
+    eval_env = BatchedEnv(eval_ts, 256, seed=a.seed + 1)
+    agent = Agent(env.obs_dim, env.N).to(env.dev)
+    f = open(f"{a.out}/log.csv", "w", newline=""); w = None
+    def log(row):
+        global w
+        if w is None:
+            w = csv.DictWriter(f, fieldnames=list(row) + ["eval_success", "eval_makespan", "eval_contacts"],
+                               extrasaction="ignore"); w.writeheader()
+        w.writerow(row); f.flush()
+        keys = ["update", "agent_steps", "success", "makespan", "p_proceed", "p_yield", "p_backoff",
+                "entropy", "sps", "minutes", "eval_success", "eval_makespan"]
+        print(" ".join(f"{k}={row[k]:.3g}" if isinstance(row[k], float) else f"{k}={row[k]}"
+                       for k in keys if k in row), flush=True)
+    train(env, agent, PPOConfig(), int(a.steps), log=log,
+          eval_fn=lambda ag: evaluate(eval_env, ag), eval_every=10, ckpt=f"{a.out}/agent.pt")
