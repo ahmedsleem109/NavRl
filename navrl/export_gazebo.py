@@ -67,6 +67,10 @@ def world_sdf(scn: maps.Scenario, name: str) -> str:
     <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
       <ros><namespace>/gazebo</namespace></ros><update_rate>1.0</update_rate>
     </plugin>
+    <gui><camera name="user_camera">
+      <!-- oblique overview for screen recordings (gui:=true) -->
+      <pose>{scn.size[0] / 2:.2f} {-0.75 * scn.size[1]:.2f} {1.05 * scn.size[0]:.2f} 0 0.95 1.5708</pose>
+    </camera></gui>
     <include><uri>model://ground_plane</uri></include>
     <include><uri>model://sun</uri></include>
     <model name="walls"><static>true</static>

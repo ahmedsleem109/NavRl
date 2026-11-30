@@ -217,6 +217,7 @@ def main():
                         goals=node.goals, retries=node.retries,
                         goal_events=np.asarray(node.goal_events).reshape(-1, 2),
                         stalls=node.stalls, missed=node.missed,
+                        t0_abs=node.t0 if node.t0 is not None else np.nan,
                         rtf=(node.now() - node.t0) / max(time.time() - node.wall0, 1e-9)
                         if node.t0 is not None else np.nan,
                         meta=json.dumps({"world": a.world, "task": a.task, "n": n, "method": "learned",

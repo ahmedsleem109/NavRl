@@ -13,5 +13,6 @@ setup(
     install_requires=["setuptools"], zip_safe=True,
     entry_points={"console_scripts": ["run_scenario = fleet_scenarios.run_scenario:main",
                                       "solo_check = fleet_scenarios.solo_check:main",
-                                      "run_policy = fleet_scenarios.run_policy:main"]},
+                                      "run_policy = fleet_scenarios.run_policy:main",
+                                      "record_video = fleet_scenarios.record_video:main"]},
 )
