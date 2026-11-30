@@ -2,7 +2,7 @@
 import argparse, json, os, sys
 import torch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from navrl.marl.env import BatchedEnv, env_kwargs, make_taskset
+from navrl.marl.env import BatchedEnv, env_kwargs, tasksets_from_args
 from navrl.marl.mappo import Agent, evaluate
 
 if __name__ == "__main__":
@@ -18,7 +18,7 @@ if __name__ == "__main__":
     if a.msg_loss is not None: ekw["msg_loss"] = a.msg_loss
     print("eval conditions:", ekw)
     for name, seed0, n in [("train tasks", 1000, args["tasks"]), ("held-out tasks", 5000, 256)]:
-        ts = [make_taskset(args["scenario"], w, args["robots"], n, seed0=seed0) for w in args["width"]]
+        ts = tasksets_from_args(args, n, seed0)
         env = BatchedEnv(ts, a.envs, seed=7, **ekw)
         agent = Agent(env.obs_dim, env.N, env.n_actions).to(env.dev)
         agent.load_state_dict(torch.load(f"{a.run}/{a.ckpt}")); agent.eval()

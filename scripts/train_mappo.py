@@ -5,17 +5,19 @@ python scripts/train_mappo.py --scenario corridor_swap --width 1.1 --robots 2 --
 import argparse, csv, json, os, sys, time
 import torch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from navrl.marl.env import BatchedEnv, env_kwargs, make_taskset
+from navrl.marl.env import BatchedEnv, env_kwargs, tasksets_from_args
 from navrl.marl.mappo import Agent, PPOConfig, evaluate, train
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scenario", default="corridor_swap")
+    ap.add_argument("--scenario", nargs="+", default=["corridor_swap"])
     ap.add_argument("--width", type=float, nargs="+", default=[1.1])
-    ap.add_argument("--robots", type=int, default=2)
+    ap.add_argument("--robots", type=int, nargs="+", default=[2],
+                    help="robot counts; smaller tasks are padded to the largest (pad_taskset)")
     ap.add_argument("--envs", type=int, default=2048)
     ap.add_argument("--steps", type=float, default=20e6)
-    ap.add_argument("--tasks", type=int, default=256, help="training tasks per width")
+    ap.add_argument("--tasks", type=int, default=256, help="training tasks per scenario x width x robots")
+    ap.add_argument("--eval-tasks", type=int, default=64, help="held-out tasks per combination")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max-temp", type=float, default=78.0, help="pause training at this GPU temp (C)")
     ap.add_argument("--init", help="agent.pt to warm-start the actor (and obs norm) from; critic is fresh")
@@ -33,11 +35,13 @@ if __name__ == "__main__":
     os.makedirs(a.out, exist_ok=True)
     json.dump(vars(a), open(f"{a.out}/args.json", "w"), indent=1)
     torch.manual_seed(a.seed)
-    train_ts = [make_taskset(a.scenario, w, a.robots, a.tasks, seed0=1000) for w in a.width]
-    eval_ts = [make_taskset(a.scenario, w, a.robots, 256, seed0=5000) for w in a.width]  # held out
+    train_ts = tasksets_from_args(vars(a), a.tasks, seed0=1000)
+    eval_ts = tasksets_from_args(vars(a), a.eval_tasks, seed0=5000)  # held out
+    print(f"{len(train_ts)} task sets, {sum(len(t.starts) for t in train_ts)} training tasks, "
+          f"{sum(len(t.fields) for t in train_ts)} fields", flush=True)
     ekw = env_kwargs(vars(a))
     env = BatchedEnv(train_ts, a.envs, seed=a.seed, **ekw)
-    eval_env = BatchedEnv(eval_ts, 256, seed=a.seed + 1, **ekw)
+    eval_env = BatchedEnv(eval_ts, 512, seed=a.seed + 1, **ekw)
     agent = Agent(env.obs_dim, env.N, env.n_actions).to(env.dev)
     if a.init:
         sd = {k: v for k, v in torch.load(a.init).items() if not k.startswith("critic.")}

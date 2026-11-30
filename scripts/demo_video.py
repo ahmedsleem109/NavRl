@@ -60,7 +60,7 @@ def main():
             agent = Agent(env.obs_dim, env.N, env.n_actions).to(env.dev)
             agent.load_state_dict(torch.load(f"{a.run}/{a.ckpt}")); agent.eval()
         with torch.no_grad():
-            learned, ok_l = rollout(env, lambda o: agent.dist(o).sample(), env.timeout)
+            learned, ok_l = rollout(env, lambda o: agent.dist(o).sample(), env.timeout_e[0].item())
         if not ok_l:
             continue
         b0, ok_b = rollout(env, lambda o: torch.zeros(1, env.N, dtype=torch.long, device=env.dev),

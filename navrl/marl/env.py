@@ -85,6 +85,7 @@ class TaskSet:
     field_idx: np.ndarray  # (K, N) index into the field stack
     fields: list         # list of (h, w) arrays
     planner_res: float
+    real: np.ndarray | None = None   # (K, N) bool: False = padding robot (see pad_taskset)
 
 
 def make_taskset(scenario: str, width: float, n: int, n_tasks: int, robot: str = "waffle",
@@ -96,6 +97,8 @@ def make_taskset(scenario: str, width: float, n: int, n_tasks: int, robot: str =
     starts, goals, fidx, fields, cell_of = [], [], [], [], {}
     s = seed0
     while len(starts) < n_tasks:
+        if s - seed0 > 50 * n_tasks + 100:
+            raise RuntimeError(f"{scenario} w={width} n={n}: tasks can't be placed")
         rng = np.random.default_rng(s)
         s += 1
         try:
@@ -112,6 +115,37 @@ def make_taskset(scenario: str, width: float, n: int, n_tasks: int, robot: str =
             row.append(cell_of[c])
         starts.append(st); goals.append(gl); fidx.append(row)
     return TaskSet(scn, np.array(starts), np.array(goals), np.array(fidx), fields, planner.res)
+
+
+def pad_taskset(ts: TaskSet, n_max: int) -> TaskSet:
+    """Pad tasks to n_max robots so different robot counts share one env. Padding robots park
+    far outside the map, already arrived and non-cooperative: they never move, are never
+    sensed (beyond SENSE), and count neither in rewards, timeouts nor success."""
+    K, n = ts.starts.shape[:2]
+    if n == n_max:
+        return ts if ts.real is not None else TaskSet(ts.scn, ts.starts, ts.goals, ts.field_idx,
+                                                      ts.fields, ts.planner_res, np.ones((K, n), bool))
+    far = np.array([[-50.0 - 10.0 * k, -50.0] for k in range(n_max - n)])
+    starts = np.concatenate([ts.starts, np.broadcast_to(np.c_[far, np.zeros(len(far))], (K, n_max - n, 3))], 1)
+    goals = np.concatenate([ts.goals, np.broadcast_to(far, (K, n_max - n, 2))], 1)
+    fidx = np.concatenate([ts.field_idx, np.zeros((K, n_max - n), int)], 1)
+    real = np.zeros((K, n_max), bool); real[:, :n] = True
+    return TaskSet(ts.scn, starts, goals, fidx, ts.fields, ts.planner_res, real)
+
+
+def tasksets_from_args(args: dict, n_tasks: int, seed0: int, log=print) -> list[TaskSet]:
+    """Task sets for every scenario x width x robot-count combination of a run's args (old runs
+    store one scenario / robot count; combinations whose tasks can't be placed are skipped)."""
+    as_list = lambda v: v if isinstance(v, list) else [v]
+    out = []
+    for scn in as_list(args["scenario"]):
+        for w in as_list(args["width"]):
+            for n in as_list(args["robots"]):
+                try:
+                    out.append(make_taskset(scn, w, n, n_tasks, seed0=seed0))
+                except RuntimeError as e:
+                    log(f"skip: {e}")
+    return out
 
 
 def env_kwargs(args: dict) -> dict:
@@ -155,11 +189,12 @@ class BatchedEnv:
                                       for r in self.fleet], device=self.dev, dtype=torch.float32)
         self.p = params or ControllerParams()
         self.E = n_envs
-        self.N = tasksets[0].starts.shape[1]
-        assert all(t.starts.shape[1] == self.N for t in tasksets), "one robot count per env"
+        self.N = max(t.starts.shape[1] for t in tasksets)
+        tasksets = [pad_taskset(t, self.N) if (t.starts.shape[1] < self.N or t.real is not None)
+                    else t for t in tasksets]
         self.dt, self.goal_tol = dt, goal_tol
         self.substeps = int(round(1.0 / (decision_hz * dt)))
-        self.timeout = timeout if timeout is not None else 90.0 + 30.0 * self.N
+        self.timeout = timeout   # None: 90 + 30 * (real robots) per env
         self.gen = torch.Generator(device=self.dev).manual_seed(seed)
         f32 = dict(device=self.dev, dtype=torch.float32)
 
@@ -177,7 +212,7 @@ class BatchedEnv:
         self.fres = tasksets[0].planner_res
         fh = max(f.shape[0] for t in tasksets for f in t.fields)
         fw = max(f.shape[1] for t in tasksets for f in t.fields)
-        flist, starts, goals, fidx, map_of_task = [], [], [], [], []
+        flist, starts, goals, fidx, map_of_task, real = [], [], [], [], [], []
         for m, t in enumerate(tasksets):
             off = len(flist)
             for f in t.fields:
@@ -185,12 +220,14 @@ class BatchedEnv:
                 pad[:f.shape[0], :f.shape[1]] = f
                 flist.append(pad)
             starts.append(t.starts); goals.append(t.goals); fidx.append(t.field_idx + off)
+            real.append(t.real if t.real is not None else np.ones(t.starts.shape[:2], bool))
             map_of_task += [m] * len(t.starts)
         self.fields = torch.tensor(np.stack(flist), **f32)
         self.task_starts = torch.tensor(np.concatenate(starts), **f32)
         self.task_goals = torch.tensor(np.concatenate(goals), **f32)
         self.task_fidx = torch.tensor(np.concatenate(fidx), device=self.dev, dtype=torch.long)
         self.task_map = torch.tensor(map_of_task, device=self.dev, dtype=torch.long)
+        self.task_real = torch.tensor(np.concatenate(real), device=self.dev, dtype=torch.bool)
         self.n_tasks = len(self.task_starts)
 
         # ---- controller samples (fixed grid in [-1, 1], scaled per robot)
@@ -218,6 +255,8 @@ class BatchedEnv:
         self.contacts = torch.zeros(E, **f32)
         self.task = torch.zeros(E, dtype=torch.long, device=self.dev)
         self.rtype = torch.zeros(E, N, dtype=torch.long, device=self.dev)
+        self.real = torch.ones(E, N, dtype=torch.bool, device=self.dev)
+        self.timeout_e = torch.zeros(E, **f32)
         self.coop = torch.ones(E, N, dtype=torch.bool, device=self.dev)
         self.loss_rate = torch.zeros(E, **f32)
         self.rad = torch.zeros(E, N, **f32); self.vmax = torch.zeros_like(self.rad)
@@ -271,14 +310,18 @@ class BatchedEnv:
         self.goal[mask] = self.task_goals[task]
         self.fidx[mask] = self.task_fidx[task]
         self.map[mask] = self.task_map[task]
-        self.arrived[mask] = False
+        self.real[mask] = self.task_real[task]
+        self.arrived[mask] = ~self.task_real[task]
+        n_real = self.task_real[task].sum(1).float()
+        self.timeout_e[mask] = (90.0 + 30.0 * n_real) if self.timeout is None else float(self.timeout)
         self.t[mask] = 0
         self.t_goal[mask] = 0
         self.action[mask] = PROCEED
         self.contacts[mask] = 0
         N = self.N
         self.rtype[mask] = torch.randint(0, len(self.fleet), (k, N), generator=self.gen, device=self.dev)
-        self.coop[mask] = torch.rand(k, N, generator=self.gen, device=self.dev) >= self.p_uncoop
+        self.coop[mask] = (torch.rand(k, N, generator=self.gen, device=self.dev) >= self.p_uncoop) \
+            & self.task_real[task]
         self.loss_rate[mask] = torch.rand(k, generator=self.gen, device=self.dev) * self.msg_loss
         sp = self.spec_tab[self.rtype]                               # (E, N, 6)
         self.rad, self.vmax, self.vmin, self.wmax, self.accv, self.accw = sp.unbind(-1)
@@ -529,13 +572,16 @@ class BatchedEnv:
         prog = torch.where(arrived_prev, torch.zeros_like(prog), prog)
         new = (self.arrived & ~arrived_prev).float()
         r_ind = 2.0 * prog + 3.0 * new - 0.01 * (~self.arrived).float()
-        reward = r_ind.mean(1, keepdim=True).expand(-1, self.N).clone()
+        rf = self.real.float()
+        reward = ((r_ind * rf).sum(1, keepdim=True) / rf.sum(1, keepdim=True)).expand(-1, self.N).clone()
         all_done = self.arrived.all(1)
-        timeout = self.t >= self.timeout
+        timeout = self.t >= self.timeout_e
         done = all_done | timeout
         info = {}
         if done.any():
-            info = {"success": all_done[done].float(), "frac": self.arrived[done].float().mean(1),
+            rd = self.real[done].float()
+            info = {"success": all_done[done].float(),
+                    "frac": (self.arrived[done].float() * rd).sum(1) / rd.sum(1),
                     "makespan": torch.where(all_done[done], self.t_goal[done].amax(1),
                                             torch.full_like(self.t[done], float("nan"))),
                     "contacts": self.contacts[done].clone()}
