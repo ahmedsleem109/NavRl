@@ -26,6 +26,9 @@ def robots(context):
     params = LaunchConfiguration("params_file").perform(context) or os.path.join(share, "params", "nav2_mppi.yaml")
     meta = yaml.safe_load(open(os.path.join(share, "tasks", world + ".yaml")))
     starts = meta["tasks"][task]["starts"]
+    n_spawn = int(LaunchConfiguration("spawn").perform(context) or 0)
+    if n_spawn:  # e.g. spawn:=1 for solo feasibility checks
+        starts = starts[:n_spawn]
     map_yaml = os.path.join(share, "maps", world + ".yaml")
     model = os.path.join(share, "models", "waffle_gt.model")
     urdf = open(os.path.join(nav2, "urdf", "turtlebot3_waffle.urdf")).read()
@@ -73,6 +76,7 @@ def generate_launch_description():
         DeclareLaunchArgument("world", default_value="corridor_swap_w110"),
         DeclareLaunchArgument("task", default_value="n2_s0"),
         DeclareLaunchArgument("params_file", default_value=""),
+        DeclareLaunchArgument("spawn", default_value="0", description="spawn only the first k robots (0 = all)"),
         DeclareLaunchArgument("gui", default_value="false"),
         ExecuteProcess(
             cmd=["gzserver", "-s", "libgazebo_ros_init.so", "-s", "libgazebo_ros_factory.so",

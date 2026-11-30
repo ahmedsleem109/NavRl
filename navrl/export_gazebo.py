@@ -59,6 +59,9 @@ def world_sdf(scn: maps.Scenario, name: str) -> str:
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1</real_time_factor>
     </physics>
+    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
+      <ros><namespace>/gazebo</namespace></ros><update_rate>1.0</update_rate>
+    </plugin>
     <include><uri>model://ground_plane</uri></include>
     <include><uri>model://sun</uri></include>
     <model name="walls"><static>true</static>

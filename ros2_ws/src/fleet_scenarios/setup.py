@@ -11,5 +11,6 @@ for d in ("launch", "params", "models", "worlds", "maps", "tasks"):
 setup(
     name=pkg, version="0.0.1", packages=[pkg], data_files=data,
     install_requires=["setuptools"], zip_safe=True,
-    entry_points={"console_scripts": ["run_scenario = fleet_scenarios.run_scenario:main"]},
+    entry_points={"console_scripts": ["run_scenario = fleet_scenarios.run_scenario:main",
+                                      "solo_check = fleet_scenarios.solo_check:main"]},
 )
