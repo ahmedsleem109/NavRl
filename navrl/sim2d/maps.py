@@ -34,6 +34,11 @@ class Scenario:
     # regions for lifelong goal sampling (pick stations)
     goal_regions: list[Rect] = field(default_factory=list)
     clearance: Optional[np.ndarray] = None  # metres to nearest occupied cell
+    # Keep goals clear of *all* starts, not only of other goals. Otherwise a goal can sit on a
+    # robot that is still waiting at its start (with 4 waffles: 80 % of corridor tasks had a goal
+    # within 0.5 m of another start, which makes them near-unsolvable for any policy).
+    # False keeps the original burger tasks reproducible.
+    goals_clear_of_starts: bool = False
 
     def __post_init__(self):
         if self.clearance is None:
@@ -82,11 +87,12 @@ class Scenario:
             start_arr[i] = starts[k]
         goal_arr = np.zeros((n, 2))
         placed: list[np.ndarray] = []
+        avoid_starts = [p for p in start_arr] if self.goals_clear_of_starts else []
         for s in range(n_sides):
             idx = [i for i in range(n) if side_of[i] == s]
             if not idx:
                 continue
-            g = self._sample_in(self.sides[self.goal_side(s)], rng, len(idx), placed,
+            g = self._sample_in(self.sides[self.goal_side(s)], rng, len(idx), placed + avoid_starts,
                                 min_clear, min_sep)
             placed.extend(g)
             for i, gi in zip(idx, g):
@@ -161,8 +167,8 @@ def _inset(r: Rect, m: float = 0.15) -> Rect:
 
 
 # ---------------------------------------------------------------------- scenarios
-def corridor_swap(width: float = 0.6, length: float = 5.0) -> Scenario:
-    room_w, room_h = 2.0, 3.0
+def corridor_swap(width: float = 0.6, length: float = 5.0, room_w: float = 2.0,
+                  room_h: float = 3.0) -> Scenario:
     W, H = 2 * WALL + 2 * room_w + length, 2 * WALL + room_h
     c = _Canvas(W, H)
     left = (WALL, WALL, WALL + room_w, WALL + room_h)
@@ -225,10 +231,10 @@ def _warehouse_canvas(width: float, n_shelves: int = 4, shelf_w: float = 0.8,
     return c, aisles, bottom, top
 
 
-def warehouse_aisles(width: float = 0.6) -> Scenario:
+def warehouse_aisles(width: float = 0.6, cross: float = 1.2) -> Scenario:
     """Single-shot: robots start in bottom/top cross-aisle, goals on the opposite side,
     so traffic flows through narrow aisles in both directions."""
-    c, aisles, bottom, top = _warehouse_canvas(width)
+    c, aisles, bottom, top = _warehouse_canvas(width, cross=cross)
     return Scenario("warehouse_aisles", width, c.grid, c.res,
                     sides=[[_inset(bottom, 0.25)], [_inset(top, 0.25)]],
                     goal_side=lambda s: 1 - s, goal_regions=aisles)
@@ -252,11 +258,18 @@ SCENARIOS: dict[str, Callable[..., Scenario]] = {
 }
 
 
-# Per-robot layout changes. The intersection's end rooms (1.6 m) hold 2 burgers each but not
-# 2 waffles (8 robots: placement fails in 14-20 of 20 seeds); 2.0 m fits every seed.
-# The Gazebo worlds (export_gazebo, <= 4 waffles) keep the default layout.
-ROBOT_LAYOUT = {"burger": {}, "waffle": {"intersection": {"end": 2.0}}}
+# Per-robot layout changes. The rooms are sized for 4 burgers; with 8 waffles whose goals keep
+# 0.98 m from every start and goal (goals_clear_of_starts), placement failed in 89-100 % of seeds.
+# These sizes place 8 waffles in 98-100 % of seeds (tested on 100 seeds).
+# The Gazebo worlds (export_gazebo, <= 4 robots) still use the default layout.
+ROBOT_LAYOUT = {"burger": {},
+                "waffle": {"corridor_swap": {"room_w": 3.0, "room_h": 4.5},
+                           "intersection": {"end": 2.8},
+                           "warehouse_aisles": {"cross": 1.6},
+                           "lifelong": {}}}
 
 
 def make(name: str, width: float, robot: str = "burger", **kw) -> Scenario:
-    return SCENARIOS[name](width=width, **{**ROBOT_LAYOUT[robot].get(name, {}), **kw})
+    scn = SCENARIOS[name](width=width, **{**ROBOT_LAYOUT[robot].get(name, {}), **kw})
+    scn.goals_clear_of_starts = robot != "burger"
+    return scn
