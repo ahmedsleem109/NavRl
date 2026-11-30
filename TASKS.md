@@ -1,9 +1,21 @@
 # Task list
 
-**Goal: a decentralized MARL policy that negotiates right-of-way in narrow, structured spaces
-(corridors, intersections, aisles), adapting to width and density, with no central server.**
-Success = it matches or beats the best rule baseline *in every regime* (no single rule does), scales
-to 8 robots, and generalizes to unseen layouts. Nav2/Gazebo is a later deployment demo, not the path.
+**The gap (fixed 2026-11-30, do not re-plan): decentralized coordination for dense robot traffic in
+narrow shared spaces, where every hand-made rule breaks down.**
+* Evidence: default Nav2 deadlocks 13/13 in Gazebo; in 2D at 8 robots the *best* rule gets 0–50 %
+  (corridor) and 10–70 % (intersection), and switching between rules can't fix it (oracle +7 points).
+  Open-RMF's Interoperability SIG asked for this local layer (no code exists).
+* Not closed by prior work: learned yielding for small teams (ReCoDe); hybrids that fall back to a
+  central planner (RL-MAPF); learned priorities with a central server (MIT RL-RH-PP).
+* **Solved =** at 8 robots in narrow corridors / intersections / aisles: ≥ 90 % success where the best
+  rule gets ≤ 50 %; never worse than the best rule elsewhere; holds on unseen layouts and widths.
+  Evaluated in sim2d vs B0–B3 on identical seeds, then confirmed in Gazebo/Nav2 (transfer evidence).
+* **Stop condition:** no clear win over the best rule at 8 robots within a fixed training budget →
+  MARL is not worth it for this gap; report that.
+
+**Fixed plan:** (1) density ladder: 4 → 8 robots corridor → 8 robots intersection / aisles;
+(2) fair comparison in sim2d vs B2/B3 on identical seeds; (3) if closed: unseen layouts, message-loss
+robustness, ablations, paper.
 
 One list, in order. **Rule: one active task at a time, plus at most one background run.**
 Each task has a **Done when** line. If a task isn't on this list, it's not in scope (see "Later").
