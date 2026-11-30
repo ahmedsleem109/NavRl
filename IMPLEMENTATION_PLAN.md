@@ -1,5 +1,7 @@
 # Implementation Plan: Decentralized Coordination for Nav2 Fleets
 
+> **2026-11-30: direction changed.** The project is the MARL policy (Stage R in `TASKS.md`); the Nav2-plugin milestones below are now optional/later. `TASKS.md` is authoritative.
+
 Companion to `RESEARCH_PLAN.md` (the original research idea). **Day-to-day work: follow `TASKS.md`.** This file is the background plan:
 positioning, milestones, concrete tasks, exit criteria and status.
 Updated 2026-11-30 after the community review (`docs/related_work.md`, ROS Discourse threads).
@@ -202,4 +204,5 @@ by both the training env and the ROS node, so features cannot drift between sim 
 - 2026-11-30: MPPI ObstaclesCritic `cost_scaling_factor` 10 → 3 to match the costmap (mismatch stalled MPPI in 1.1 m passages). CPU profile, 4 robots: ~75 % idle, gzserver ~60 % of one core, each controller ~11 %, so no starvation. Valid runs: intersection 4 robots → all jam at the centre (deadlock); corridor 1.4 m, 2 robots → head-on deadlock / robot parked on a goal blocks the other
 - Found: some exported starts are infeasible **solo** for stock MPPI (tight turn out of a room corner), which would confound multi-robot results
 - 2026-11-30: A1 solo feasibility filter done. Two fixes first: goal yaw = approach direction (was start→goal; made MPPI stall next to goals) and B0 = Nav2 documented MPPI defaults + waffle limits (was under-sized). 840 solo runs: 0 failures; 23 runs with a controller stall in 12/120 tasks, task-dependent (9/10 repeat); stall-free runs ≤ 1.28× ideal, stalled ≥ 1.29×. 60 tasks selected (10 per world × {3, 4} robots), each robot clean in 2 runs (`docs/a1_solo_feasibility.md`, `tasks/selected.yaml`)
-- **Next:** A2 Checkpoint 1 batch (B0 on the selected tasks); then A3 decision gate (see `TASKS.md`)
+- 2026-11-30: **refocused on the MARL contribution.** The benchmark/plugin path was proving what nobody disputes (stock Nav2 has no coordination, so it deadlocks). The project is now the learned right-of-way policy in 2D (Stage R in `TASKS.md`); Gazebo/Nav2 becomes an optional deployment demo; plugin, RFC and B1-in-Gazebo moved to "Later". A2 (B0 in Gazebo) finishes in the background as a reference number.
+- **Next:** R1 waffle size in 2D, then R2 GPU env (see `TASKS.md`)
