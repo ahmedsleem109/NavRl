@@ -46,7 +46,7 @@ def episode(f, cache):
     w = meta["world"]
     if w not in cache:
         tm = yaml.safe_load(open(os.path.join(TASKS_DIR, w + ".yaml")))
-        scn = maps.make(meta["scenario"], meta["width"])
+        scn = maps.make(meta["scenario"], meta["width"], meta.get("layout", "burger"))
         cache[w] = (scn, GridPlanner(scn, WAFFLE_R), tm)
     scn, planner, tm = cache[w]
     task = tm["tasks"][meta["task"]]

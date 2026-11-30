@@ -74,7 +74,7 @@ if __name__ == "__main__":
         fig, axs = plt.subplots(1, len(a.files), figsize=(6 * len(a.files), 4), squeeze=False)
     for k, f in enumerate(a.files):
         ep = dict(np.load(f, allow_pickle=True)); meta = json.loads(str(ep["meta"]))
-        scn = maps.make(meta["scenario"], meta["width"])
+        scn = maps.make(meta["scenario"], meta["width"], meta.get("layout", "burger"))
         log = to_log(ep, GridPlanner(scn, WAFFLE_R))
         m = metrics.episode_metrics(log, WAFFLE_R, scn.lifelong)
         print(f, {k2: (round(v, 2) if isinstance(v, float) else v) for k2, v in m.items()},

@@ -160,6 +160,7 @@ def main():
                         if node.t0 is not None else np.nan,
                         meta=json.dumps({"world": a.world, "task": a.task, "n": n,
                                          "scenario": meta["scenario"], "width": meta["width"],
+                                         "layout": meta.get("layout", "burger"),
                                          "timeout": timeout}))
     node.get_logger().info(f"done: reached {int(node.done.sum())}/{n}, retries {node.retries.tolist()}, "
                            f"stalls {node.stalls.tolist()}, missed {node.missed.tolist()}")

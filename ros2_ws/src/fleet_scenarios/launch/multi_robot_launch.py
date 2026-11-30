@@ -14,6 +14,7 @@ from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction,
                             IncludeLaunchDescription, OpaqueFunction, TimerAction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 
@@ -30,7 +31,7 @@ def robots(context):
     if n_spawn:  # e.g. spawn:=1 for solo feasibility checks
         starts = starts[:n_spawn]
     map_yaml = os.path.join(share, "maps", world + ".yaml")
-    model = os.path.join(share, "models", "waffle_gt.model")
+    model = os.path.join(share, "models", LaunchConfiguration("model").perform(context))
     urdf = open(os.path.join(nav2, "urdf", "turtlebot3_waffle.urdf")).read()
     remap = [("/tf", "tf"), ("/tf_static", "tf_static")]
     actions = []
@@ -78,9 +79,12 @@ def generate_launch_description():
         DeclareLaunchArgument("params_file", default_value=""),
         DeclareLaunchArgument("spawn", default_value="0", description="spawn only the first k robots (0 = all)"),
         DeclareLaunchArgument("gui", default_value="false"),
+        DeclareLaunchArgument("model", default_value="waffle_gt.model",
+                              description="waffle_gt_gated.model: base listens to cmd_vel_gated (policy bridge)"),
         ExecuteProcess(
             cmd=["gzserver", "-s", "libgazebo_ros_init.so", "-s", "libgazebo_ros_factory.so",
                  [share, "/worlds/", world, ".world"]],
             output="screen", additional_env={"GAZEBO_MODEL_DATABASE_URI": ""}),
+        ExecuteProcess(cmd=["gzclient"], output="screen", condition=IfCondition(LaunchConfiguration("gui"))),
         OpaqueFunction(function=robots),
     ])

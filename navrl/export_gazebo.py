@@ -87,13 +87,17 @@ def approach_yaw(planner: GridPlanner, start, goal, look: float = 0.4) -> float:
     return float(np.arctan2(d[1], d[0]))
 
 
-def export(out: str, scenarios, widths, robots, seeds, robot_radius: float):
+def export(out: str, scenarios, widths, robots, seeds, robot_radius: float,
+           layout: str = "burger", suffix: str = ""):
+    """layout: room sizes / task rules of maps.make(..., robot=layout). The learned policy is
+    trained on the waffle layout (bigger rooms, goals clear of starts): export it with
+    --layout waffle --suffix _wf --seed0 5000 (held-out seeds, as the GPU-env evaluation)."""
     for d in ("worlds", "maps", "tasks"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
     for name in scenarios:
         for w in widths:
-            scn = maps.make(name, w)
-            tag = f"{name}_w{int(round(w * 100)):03d}"
+            scn = maps.make(name, w, layout)
+            tag = f"{name}_w{int(round(w * 100)):03d}{suffix}"
             with open(os.path.join(out, "worlds", tag + ".world"), "w") as f:
                 f.write(world_sdf(scn, tag))
             scn.export_pgm(os.path.join(out, "maps", tag))
@@ -112,7 +116,7 @@ def export(out: str, scenarios, widths, robots, seeds, robot_radius: float):
                                    round(approach_yaw(planner, st, g), 3)]
                                   for st, g in zip(starts, goals)],
                     }
-            meta = {"scenario": name, "width": w, "lifelong": scn.lifelong,
+            meta = {"scenario": name, "width": w, "layout": layout, "lifelong": scn.lifelong,
                     "robot_radius": robot_radius, "tasks": tasks}
             with open(os.path.join(out, "tasks", tag + ".yaml"), "w") as f:
                 yaml.safe_dump(meta, f, default_flow_style=None, sort_keys=False)
@@ -127,6 +131,10 @@ if __name__ == "__main__":
     ap.add_argument("--widths", nargs="+", type=float, default=[0.9, 1.1, 1.4])
     ap.add_argument("--robots", nargs="+", type=int, default=[2, 3, 4])
     ap.add_argument("--seeds", type=int, default=10)
+    ap.add_argument("--seed0", type=int, default=0)
     ap.add_argument("--robot-radius", type=float, default=0.22)
+    ap.add_argument("--layout", default="burger", help="maps.make layout (waffle = policy training layout)")
+    ap.add_argument("--suffix", default="", help="world name suffix, e.g. _wf")
     a = ap.parse_args()
-    export(a.out, a.scenarios, a.widths, a.robots, range(a.seeds), a.robot_radius)
+    export(a.out, a.scenarios, a.widths, a.robots, range(a.seed0, a.seed0 + a.seeds), a.robot_radius,
+           a.layout, a.suffix)
