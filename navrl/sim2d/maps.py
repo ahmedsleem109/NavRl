@@ -249,7 +249,49 @@ def lifelong_warehouse(width: float = 0.6) -> Scenario:
                     goal_side=lambda s: 1 - s, lifelong=True, goal_regions=stations)
 
 
+def warehouse(width: float = 1.2, n_racks: int = 5, rack_d: float = 0.8, rack_len: float = 3.5,
+              main: float = 1.8, mid: float = 1.4, top: float = 1.2, park_w: float = 1.6,
+              pack_w: float = 3.0, door: Optional[float] = None) -> Scenario:
+    """A small warehouse / factory floor (sized for waffles, ~16 x 12 m):
+    * storage: `n_racks` racks in two banks, `n_racks + 1` pick aisles of `width` between them,
+      a wide main aisle at the bottom, a cross-aisle between the banks and one at the top
+    * parking / charging zone along the left wall
+    * packing room on the right behind a wall with two doorways (`door`, default = `width`),
+      level with the main aisle and the middle cross-aisle
+    Traffic (single-shot tasks, 3 robot groups): parking -> pick spot in an aisle,
+    aisle -> packing room, packing room -> parking. Flows cross in every aisle and doorway."""
+    door = width if door is None else door
+    store_w = n_racks * rack_d + (n_racks + 1) * width
+    W = 2 * WALL + park_w + store_w + WALL + pack_w
+    H = 2 * WALL + main + 2 * rack_len + mid + top
+    c = _Canvas(W, H)
+    x_store = WALL + park_w
+    x_wall = x_store + store_w
+    c.carve((WALL, WALL, x_wall, H - WALL))                       # parking + storage hall
+    pack = (x_wall + WALL, WALL, W - WALL, H - WALL)
+    c.carve(pack)
+    y_bank1 = WALL + main
+    y_bank2 = y_bank1 + rack_len + mid
+    aisles = []
+    for y0 in (y_bank1, y_bank2):
+        x = x_store
+        for k in range(n_racks + 1):
+            aisles.append((x, y0, x + width, y0 + rack_len))
+            x += width
+            if k < n_racks:
+                c.fill((x, y0, x + rack_d, y0 + rack_len))
+                x += rack_d
+    for yc in (WALL + main / 2, y_bank1 + rack_len + mid / 2):   # doorways into packing
+        c.carve((x_wall, yc - door / 2, x_wall + WALL, yc + door / 2))
+    parking = (WALL, WALL, WALL + park_w, H - WALL)
+    picks = [(a[0], a[1] + 0.3, a[2], a[3] - 0.3) for a in aisles]
+    return Scenario("warehouse", width, c.grid, c.res,
+                    sides=[[_inset(parking, 0.2)], [_inset(pack, 0.25)], [_inset(r, 0.1) for r in picks]],
+                    goal_side=lambda s: {0: 2, 1: 0, 2: 1}[s], goal_regions=picks)
+
+
 SCENARIOS: dict[str, Callable[..., Scenario]] = {
+    "warehouse": warehouse,
     "corridor_swap": corridor_swap,
     "doorway": doorway,
     "intersection": intersection,
