@@ -10,16 +10,17 @@ import pandas as pd
 
 from navrl import baselines, metrics
 from navrl.sim2d import maps
+from navrl.sim2d.controller import ROBOTS
 from navrl.sim2d.world import Sim
 
 
 def run_one(job):
-    scen, width, n, method, seed = job
+    scen, width, n, method, seed, robot = job
     try:
-        scn = maps.make(scen, width)
-        coord, params = baselines.make(method)
+        scn = maps.make(scen, width, robot)
+        coord, params = baselines.make(method, robot)
         t0 = time.time()
-        sim = Sim(scn, n, seed=seed, coordinator=coord, base_params=params)
+        sim = Sim(scn, n, seed=seed, coordinator=coord, base_params=params, spec=ROBOTS[robot])
         log = sim.run()
         m = metrics.episode_metrics(log, sim.spec.radius, scn.lifelong)
         m.update(scenario=scen, width=width, method=method, seed=seed, wall_s=time.time() - t0)
@@ -50,10 +51,11 @@ if __name__ == "__main__":
     ap.add_argument("--methods", nargs="+", default=["B0", "B2"])
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    ap.add_argument("--robot", default="burger", choices=list(ROBOTS))
     ap.add_argument("--out", default="results/phase1a")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    jobs = list(itertools.product(a.scenarios, a.widths, a.robots, a.methods, range(a.seeds)))
+    jobs = list(itertools.product(a.scenarios, a.widths, a.robots, a.methods, range(a.seeds), [a.robot]))
     print(f"{len(jobs)} episodes on {a.workers} workers")
     res, t0 = [], time.time()
     with ProcessPoolExecutor(a.workers) as ex:

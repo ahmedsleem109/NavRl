@@ -14,7 +14,7 @@ import pandas as pd
 
 from navrl import metrics
 from navrl.sim2d import maps
-from navrl.sim2d.controller import ControllerParams
+from navrl.sim2d.controller import ROBOTS, ControllerParams
 from navrl.sim2d.world import Sim
 
 GRID = {
@@ -26,9 +26,9 @@ GRID = {
 
 
 def run(job):
-    cfg_id, kw, scen, width, n, seed = job
-    scn = maps.make(scen, width)
-    sim = Sim(scn, n, seed=seed, base_params=ControllerParams(**kw))
+    cfg_id, kw, scen, width, n, seed, robot = job
+    scn = maps.make(scen, width, robot)
+    sim = Sim(scn, n, seed=seed, base_params=ControllerParams(**kw), spec=ROBOTS[robot])
     if scn.lifelong:
         sim.cfg.duration = 180.0
     m = metrics.episode_metrics(sim.run(), sim.spec.radius, scn.lifelong)
@@ -42,11 +42,12 @@ if __name__ == "__main__":
     ap.add_argument("--n", type=int, default=4)
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    ap.add_argument("--robot", default="burger", choices=list(ROBOTS))
     ap.add_argument("--out", default="results/b1_tuning")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     cfgs = [dict(zip(GRID, v)) for v in itertools.product(*GRID.values())]
-    jobs = [(c, kw, s, w, a.n, 100 + sd) for c, kw in enumerate(cfgs)
+    jobs = [(c, kw, s, w, a.n, 100 + sd, a.robot) for c, kw in enumerate(cfgs)
             for s in a.scenarios for w in a.widths for sd in range(a.seeds)]
     print(f"{len(cfgs)} configs, {len(jobs)} episodes")
     t0 = time.time()

@@ -12,6 +12,7 @@ the comparison isolates the decision logic, not the actuation.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 
@@ -19,9 +20,15 @@ from .sim2d.controller import ControllerParams
 from .sim2d.world import Action, Mode, Sim
 
 B0_PARAMS = ControllerParams()
+
+# Corridor width from which the local controller (no coordination) reliably passes two robots
+# head-on (scripts/calibrate_pass_width.py). Calibrated to the controller, not to geometry.
+PASS_WIDTH = {"burger": 1.1, "waffle": 1.8}
 # Best of a 54-config grid search on held-out seeds (scripts/tune_b1.py, 2026-11-29):
 # success 0.44 -> 0.78, lifelong throughput 157 -> 357 goals/h vs. defaults, 0 collisions.
 B1_PARAMS = ControllerParams(PathFollow=3.0, PathAlign=0.5, Obstacles=0.5, collision_margin=0.05)
+# B1 is tuned per robot (scripts/tune_b1.py --robot ...); burger = the values above
+B1_BY_ROBOT = {"burger": B1_PARAMS, "waffle": None}
 
 
 def path_ahead(sim: Sim, i: int, length: float = 3.0) -> np.ndarray:
@@ -48,11 +55,20 @@ class PriorityYield:
     # Passage width below which a passage counts as single-lane. Calibrated to the local
     # controller, not to geometry: head-on passing is only reliable at width >= ~1.1 m
     # (scripts/calibrate_pass_width.py), although two robots fit in 0.42 m.
-    pass_width: float = 1.1
+    # None -> per robot: PASS_WIDTH[robot]
+    pass_width: Optional[float] = None
     width_metric: str = "passage"    # "passage" (local width map) | "clearance" (v1: 2 x point clearance)
-    off_path: float = 0.40           # lateral distance at which a waiting robot is out of the way
+    # lateral distance at which a waiting robot is out of the way; None -> 2 r + 0.19 (0.40 m burger)
+    off_path: Optional[float] = None
 
     def reset(self, sim: Sim):
+        if self.pass_width is None:
+            self.pass_width = PASS_WIDTH[sim.spec.name]
+            if self.pass_width is None:
+                raise ValueError(f"pass_width not calibrated for {sim.spec.name} "
+                                 "(scripts/calibrate_pass_width.py --robot ...)")
+        if self.off_path is None:
+            self.off_path = 2 * sim.spec.radius + 0.19
         self.yield_to = [None] * sim.n
         self.clear_since = [None] * sim.n
 
@@ -240,13 +256,18 @@ class TrafficLight:
     (a 0.2 m-deep doorway) and junction centres slightly wider than pass_width are not
     zones; B3 then behaves like B0 there.
     """
-    pass_width: float = 1.1
+    pass_width: Optional[float] = None   # None -> PASS_WIDTH[robot]
     margin: float = 0.6
     lookahead: float = 4.0
     stop_dist: float = 0.3
     share_same_dir: bool = True
 
     def reset(self, sim: Sim):
+        if self.pass_width is None:
+            self.pass_width = PASS_WIDTH[sim.spec.name]
+            if self.pass_width is None:
+                raise ValueError(f"pass_width not calibrated for {sim.spec.name} "
+                                 "(scripts/calibrate_pass_width.py --robot ...)")
         self.labels, self.core, self.n_zones = conflict_zones(
             sim.scn, sim.spec.radius, self.pass_width, self.margin)
         self.holders: dict[int, dict[int, np.ndarray]] = {}   # zone -> {robot: travel dir}
@@ -340,8 +361,11 @@ class NoCoordinator:
         return np.zeros(sim.n, int), None
 
 
-def make(method: str):
+def make(method: str, robot: str = "burger"):
     """Return (coordinator, base_params)."""
+    B1_PARAMS = B1_BY_ROBOT[robot]
+    if B1_PARAMS is None and method in ("B1", "B2t", "B3t"):
+        raise ValueError(f"B1 is not tuned for {robot} yet (scripts/tune_b1.py --robot {robot})")
     if method == "B0":
         return None, B0_PARAMS
     if method == "B1":

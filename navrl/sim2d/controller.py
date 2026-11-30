@@ -24,6 +24,16 @@ class RobotSpec:
     wz_max: float = 1.5
     acc_v: float = 2.5
     acc_w: float = 3.2
+    name: str = "burger"
+
+
+# waffle = the Gazebo robot: circumscribed radius of the footprint, the MPPI / velocity
+# smoother limits of B0 in fleet_scenarios/params/nav2_mppi.yaml, smoother accelerations
+ROBOTS = {
+    "burger": RobotSpec(),
+    "waffle": RobotSpec(radius=0.22, vx_max=0.26, vx_min=-0.26, wz_max=1.82, acc_v=2.5, acc_w=3.2,
+                        name="waffle"),
+}
 
 
 @dataclass

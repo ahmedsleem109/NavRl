@@ -189,8 +189,7 @@ def doorway(width: float = 0.6) -> Scenario:
                     sides=[[_inset(a)], [_inset(b)]], goal_side=lambda s: 1 - s)
 
 
-def intersection(width: float = 0.6, arm: float = 3.0) -> Scenario:
-    end = 1.6
+def intersection(width: float = 0.6, arm: float = 3.0, end: float = 1.6) -> Scenario:
     S = 2 * WALL + 2 * end + 2 * arm
     c = _Canvas(S, S)
     m = S / 2
@@ -253,5 +252,11 @@ SCENARIOS: dict[str, Callable[..., Scenario]] = {
 }
 
 
-def make(name: str, width: float, **kw) -> Scenario:
-    return SCENARIOS[name](width=width, **kw)
+# Per-robot layout changes. The intersection's end rooms (1.6 m) hold 2 burgers each but not
+# 2 waffles (8 robots: placement fails in 14-20 of 20 seeds); 2.0 m fits every seed.
+# The Gazebo worlds (export_gazebo, <= 4 waffles) keep the default layout.
+ROBOT_LAYOUT = {"burger": {}, "waffle": {"intersection": {"end": 2.0}}}
+
+
+def make(name: str, width: float, robot: str = "burger", **kw) -> Scenario:
+    return SCENARIOS[name](width=width, **{**ROBOT_LAYOUT[robot].get(name, {}), **kw})
