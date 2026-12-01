@@ -67,4 +67,5 @@ ARGS="--world $WORLD --task $TASK --out $OUT --state-loss $STATE_LOSS --seed $SE
 [ -n "$FOREIGN" ] && ARGS="$ARGS --foreign $FOREIGN"
 [ "$MODE" != rmf ] && ARGS="$ARGS --navrl $MODE"
 [ $ALONE = 1 ] && ARGS="$ARGS --no-rmf"
-timeout 1500 ros2 run fleet_scenarios rmf_episode $ARGS 2>&1 | grep -E "done:|Error|Traceback"
+timeout 1500 ros2 run fleet_scenarios rmf_episode $ARGS > "${OUT%.npz}.episode.log" 2>&1
+grep -E "done:|Error|Traceback|what\(\)" "${OUT%.npz}.episode.log"

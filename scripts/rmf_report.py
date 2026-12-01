@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from a2_report import episode, wilson  # noqa: E402
 
-COND = {"A": "all integrated", "B": "foreign robots", "C": "30 % state loss", "D": "foreign + loss"}
+COND = {"A": "all integrated", "B": "foreign robots", "C": "30 % state loss", "D": "foreign + loss", "E": "foreign + no comms"}
 NAME = {"rmf": "Open-RMF", "navrl": "navRl (no Open-RMF)"}
 
 
@@ -26,7 +26,7 @@ def main():
     ap.add_argument("--md")
     a = ap.parse_args()
     cache, tot = {}, {}
-    for f in sorted(glob.glob(os.path.join(a.dir, "*_[ABCD]_*.npz"))):
+    for f in sorted(glob.glob(os.path.join(a.dir, "*_[ABCDE]_*.npz"))):
         stem = os.path.basename(f)[:-4]
         cond, method = stem.split("_")[-2:]
         m = episode(f, cache)
@@ -37,7 +37,7 @@ def main():
             t["mk"].append(m["makespan"])
     lines = ["| condition | method | episodes | success (95 % CI) | robots reached | makespan (s, successes) | "
              "contacts | min body gap (m) |", "|---|---|---|---|---|---|---|---|"]
-    for c in "ABCD":
+    for c in "ABCDE":
         for meth in ("rmf", "navrl"):
             if (c, meth) not in tot:
                 continue
