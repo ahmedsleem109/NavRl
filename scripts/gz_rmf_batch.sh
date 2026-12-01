@@ -20,6 +20,7 @@ for TASK in "$@"; do
       [ -f "$FILE" ] && continue
       [ $C = E ] && [ $M = rmf ] && continue
       if [ $M = rmf ]; then MODE=rmf; else MODE=navrl:$POLICY; fi
+      if [ "$(df -Pm "$ROOT" | awk 'NR==2 {print $4}')" -lt 3000 ]; then echo "STOP: disk almost full"; exit 6; fi
       for TRY in 1 2; do
         STATE_LOSS=$SL "$ROOT/scripts/gz_rmf_episode.sh" "$WORLD" "$TASK" "$FILE" "$MODE" $FOR 2>&1 | tail -1
         [ -f "$FILE" ] && break

@@ -26,6 +26,8 @@ fi
 ALONE=0; case "$MODE" in navrl:*) ALONE=1; MODE=${MODE#navrl:};; esac
 [ $ALONE = 1 ] || python3 -c "import rmf_adapter" 2>/dev/null || { echo "Open-RMF not installed (rmf_adapter)"; exit 4; }
 
+FREE_MB=$(df -Pm "$ROOT" | awk 'NR==2 {print $4}')
+if [ "$FREE_MB" -lt 3000 ]; then echo "STOP: only ${FREE_MB} MB free on disk"; exit 6; fi
 GRAPH=${OUT%.npz}.nav_graph.yaml
 "$ROOT/.venv-train/bin/python" "$ROOT/scripts/make_nav_graph.py" "$SHARE/tasks/$WORLD.yaml" "$TASK" --out "$GRAPH" || exit 5
 INTEGRATED=$(python3 -c "f=set(map(int,'$FOREIGN'.split())); print(' '.join(str(i) for i in range($N) if i not in f))")
