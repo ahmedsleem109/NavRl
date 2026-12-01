@@ -57,7 +57,7 @@ def robots(context):
                  name="lifecycle_manager_map",
                  parameters=[{"use_sim_time": True, "autostart": True, "node_names": ["map_server"]}]),
             IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(os.path.join(nav2, "launch", "navigation_launch.py")),
+                PythonLaunchDescriptionSource(os.path.join(share, "launch", "navigation_nobond_launch.py")),
                 launch_arguments={"namespace": ns, "use_sim_time": "True", "autostart": "True",
                                   "params_file": robot_params, "use_composition": "False"}.items()),
         ])

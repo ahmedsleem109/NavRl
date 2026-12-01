@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="warehouse_w120_wf">
+    <physics type="ode">
+      <real_time_update_rate>1000.0</real_time_update_rate>
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+    </physics>
+    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
+      <ros><namespace>/gazebo</namespace></ros><update_rate>1.0</update_rate>
+    </plugin>
+    <gui><camera name="user_camera">
+      <!-- oblique overview for screen recordings (gui:=true) -->
+      <pose>8.20 -8.85 17.22 0 0.95 1.5708</pose>
+    </camera></gui>
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+    <model name="walls"><static>true</static>
+            <link name="w0"><pose>8.200 0.100 0.25 0 0 0</pose><collision name='c'><geometry><box><size>16.400 0.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>16.400 0.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w1"><pose>0.100 6.000 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.200 11.600 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.200 11.600 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w2"><pose>13.100 0.350 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.200 0.300 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.200 0.300 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w3"><pose>16.300 6.000 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.200 11.600 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.200 11.600 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w4"><pose>13.100 3.650 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.200 3.900 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.200 3.900 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w5"><pose>3.400 3.750 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w6"><pose>5.400 3.750 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w7"><pose>7.400 3.750 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w8"><pose>9.400 3.750 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w9"><pose>11.400 3.750 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w10"><pose>13.100 9.300 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.200 5.000 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.200 5.000 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w11"><pose>3.400 8.650 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w12"><pose>5.400 8.650 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w13"><pose>7.400 8.650 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w14"><pose>9.400 8.650 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w15"><pose>11.400 8.650 0.25 0 0 0</pose><collision name='c'><geometry><box><size>0.800 3.500 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>0.800 3.500 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w16"><pose>6.600 11.700 0.25 0 0 0</pose><collision name='c'><geometry><box><size>12.800 0.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>12.800 0.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+      <link name="w17"><pose>14.700 11.700 0.25 0 0 0</pose><collision name='c'><geometry><box><size>3.000 0.200 0.5</size></box></geometry></collision><visual name='v'><geometry><box><size>3.000 0.200 0.5</size></box></geometry><material><ambient>0.5 0.5 0.5 1</ambient></material></visual></link>
+    </model>
+  </world>
+</sdf>
