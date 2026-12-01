@@ -78,6 +78,8 @@ def main():
                          "no messages, always proceed, as non-cooperative robots in training")
     ap.add_argument("--msg-loss", type=float, default=0.0,
                     help="probability that each neighbour message is lost (comparison condition C/D)")
+    ap.add_argument("--liveness", action="store_true",
+                    help="liveness layer: convoy retreat + deadlock planner (navrl/marl/liveness.py)")
     a = ap.parse_args()
     torch.manual_seed(a.seed)
     torch.set_num_threads(1)
@@ -102,6 +104,10 @@ def main():
     # each robot's decisions need the actor (and obs normalization) only
     agent.load_state_dict({k: v for k, v in sd.items() if not k.startswith("critic.")}, strict=False)
     agent.eval()
+    live = None
+    if a.liveness:
+        from navrl.marl.liveness import Liveness
+        live = Liveness(env, log=lambda m: print(m, file=sys.stderr, flush=True))
     goals = env.goal[0].clone()
     last_target = goals.tolist()
     print(json.dumps({"ready": True, "n": env.N, "n_actions": env.n_actions}), flush=True)
@@ -115,9 +121,11 @@ def main():
             env.d2g = env._d2g()
             if not msg.get("decide", True):
                 cmd = env._collision_monitor(env._controller(torch.ones(1, env.N)))
-                print(json.dumps({"action": env.action[0].tolist(), "target": last_target,
-                                  "cmd": [[round(float(v), 4), round(float(w), 4)] for v, w in cmd[0]]}),
-                      flush=True)
+                out = {"action": env.action[0].tolist(), "target": last_target,
+                       "cmd": [[round(float(v), 4), round(float(w), 4)] for v, w in cmd[0]]}
+                if live is not None:
+                    out["mode"] = live.mode.tolist()
+                print(json.dumps(out), flush=True)
                 continue
             obs = env.obs()                        # uses last decision's actions, as in training
             d = agent.dist(obs)
@@ -129,18 +137,28 @@ def main():
                 act = torch.where(env.arrived, parked, act)
             else:
                 act = torch.where(env.arrived, torch.zeros_like(act), act)
+            over = [None] * env.N
+            if live is not None:
+                act, over = live.step(float(msg["t"]), act)
+            ours = torch.tensor([[o is not None for o in over]])
             env.action = act
             target = goals[None].clone()
+            if env.n_actions > 3 and ((act == MAKE_WAY) & ~ours).any():
+                env._make_way_targets((act == MAKE_WAY) & ~ours)
+            for i, o in enumerate(over):
+                if o is not None:
+                    env.mw_target[0, i] = torch.tensor(o, dtype=torch.float32)
             if env.n_actions > 3 and (act == MAKE_WAY).any():
-                env._make_way_targets(act == MAKE_WAY)
                 target = torch.where((act == MAKE_WAY)[..., None], env.mw_target, target)
             if (act == BACK_OFF).any():
                 target = torch.where((act == BACK_OFF)[..., None], back_off_points(env), target)
             cmd = env._collision_monitor(env._controller(torch.ones(1, env.N)))
         last_target = [[round(float(x), 3), round(float(y), 3)] for x, y in target[0]]
-        print(json.dumps({"action": act[0].tolist(), "target": last_target,
-                          "cmd": [[round(float(v), 4), round(float(w), 4)] for v, w in cmd[0]]}),
-              flush=True)
+        out = {"action": act[0].tolist(), "target": last_target,
+               "cmd": [[round(float(v), 4), round(float(w), 4)] for v, w in cmd[0]]}
+        if live is not None:
+            out["mode"] = live.mode.tolist()
+        print(json.dumps(out), flush=True)
 
 
 if __name__ == "__main__":

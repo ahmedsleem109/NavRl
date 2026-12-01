@@ -89,6 +89,8 @@ class RmfPolicyRunner(RmfDispatch, PolicyRunner):
         PolicyRunner.__init__(self, starts, goals, timeout, server_cmd, **kw)
         self._rmf_init(foreign)
         self.use_rmf = use_rmf
+        if self.shield is not None:
+            self.shield.filtered[list(self.foreign)] = False   # another vendor's robot: never ours to change
 
     def send_goal(self, i):
         if i in self.foreign or not self.use_rmf:   # navRl alone: each robot's own Nav2 goal
@@ -116,6 +118,9 @@ def main():
     ap.add_argument("--state-loss", type=float, default=0.0,
                     help="Open-RMF: set on the adapter (recorded here); navRl alone: neighbour message loss")
     ap.add_argument("--no-rmf", action="store_true", help="with --navrl: navRl alone, no Open-RMF")
+    ap.add_argument("--no-shield", action="store_true", help="navRl: no CBF safety filter in the velocity gate")
+    ap.add_argument("--no-liveness", action="store_true",
+                    help="navRl: no liveness layer (convoy retreat + deadlock planner) in the policy server")
     ap.add_argument("--python", default=os.path.join(REPO, ".venv-gpu/bin/python"))
     ap.add_argument("--timeout", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
@@ -134,7 +139,10 @@ def main():
             cmd += ["--uncoop"] + [str(i) for i in a.foreign]
         if a.no_rmf:
             cmd += ["--msg-loss", str(a.state_loss)]
-        node = RmfPolicyRunner(task["starts"], task["goals"], timeout, cmd, a.foreign, use_rmf=not a.no_rmf)
+        if not a.no_liveness:
+            cmd += ["--liveness"]
+        node = RmfPolicyRunner(task["starts"], task["goals"], timeout, cmd, a.foreign, use_rmf=not a.no_rmf,
+                               shield=not a.no_shield)
         method = "navrl" if a.no_rmf else "rmf_navrl"
     else:
         node = RmfRunner(task["starts"], task["goals"], timeout, a.foreign)
@@ -155,7 +163,8 @@ def main():
                         if node.t0 is not None else np.nan,
                         meta=json.dumps({"world": a.world, "task": a.task, "n": n, "method": method,
                                          "foreign": a.foreign, "state_loss": a.state_loss,
-                                         "navrl": a.navrl, "scenario": meta["scenario"],
+                                         "navrl": a.navrl, "shield": bool(a.navrl) and not a.no_shield,
+                                         "liveness": bool(a.navrl) and not a.no_liveness, "scenario": meta["scenario"],
                                          "width": meta["width"], "layout": meta.get("layout", "burger"),
                                          "timeout": timeout}))
     node.get_logger().info(f"done: reached {int(node.done.sum())}/{n} ({method}, foreign {a.foreign})")

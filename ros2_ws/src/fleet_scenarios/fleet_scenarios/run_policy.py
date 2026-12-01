@@ -34,6 +34,7 @@ from geometry_msgs.msg import Twist
 from nav2_msgs.action import NavigateToPose
 
 from fleet_scenarios.run_scenario import Runner
+from fleet_scenarios.safety_filter import SafetyFilter
 
 PROCEED, YIELD, BACK_OFF, MAKE_WAY = 0, 1, 2, 3
 REPO = os.environ.get("NAVRL_REPO", os.path.expanduser("~/navRl"))
@@ -41,8 +42,11 @@ REPO = os.environ.get("NAVRL_REPO", os.path.expanduser("~/navRl"))
 
 class PolicyRunner(Runner):
     def __init__(self, starts, goals, timeout, server_cmd, decision_dt=0.2, ctrl_dt=0.05,
-                 driver="nav2", smooth=0.2):
+                 driver="nav2", smooth=0.2, shield=True):
         super().__init__(starts, goals, timeout)
+        # CBF safety filter on every command that reaches a navRl robot (None: off)
+        self.shield = SafetyFilter(self.n, np.ones(self.n, bool)) if shield else None
+        self.mode = np.zeros(self.n, int)   # liveness layer mode from the policy server
         self.srv = subprocess.Popen(server_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     text=True, cwd=REPO)
         hello = json.loads(self.srv.stdout.readline())
@@ -70,9 +74,13 @@ class PolicyRunner(Runner):
     # ---------------------------------------------------------------- velocity gate
     def _nav_cmd(self, i, m):
         if self.gate[i] == "nav2":
+            if self.shield is not None and self.t0 is not None:
+                m.linear.x, m.angular.z = self.shield.filter(i, m.linear.x, m.angular.z, self.pose, self.vel)
             self.pub[i].publish(m)
 
     def _publish(self, i, v, w):
+        if self.shield is not None and (v != 0.0 or w != 0.0):
+            v, w = self.shield.filter(i, v, w, self.pose, self.vel)
         m = Twist()
         m.linear.x, m.angular.z = float(v), float(w)
         self.pub[i].publish(m)
@@ -131,6 +139,8 @@ class PolicyRunner(Runner):
         out = json.loads(self.srv.stdout.readline())
         self.action = np.array(out["action"], int)
         self.cmd = np.array(out["cmd"], float)
+        if "mode" in out:
+            self.mode = np.array(out["mode"], int)
         self.cmd_f = self.smooth * self.cmd_f + (1 - self.smooth) * self.cmd if self.smooth > 0 else self.cmd
         for i in range(self.n):
             a = self.action[i]
@@ -167,6 +177,9 @@ class PolicyRunner(Runner):
         L["active"].append(~self.done)
         L["action"].append(self.action.copy())
         L.setdefault("cmd", []).append(self.cmd.copy())
+        L.setdefault("mode", []).append(self.mode.copy())
+        if self.shield is not None:
+            L.setdefault("shield", []).append(self.shield.active.copy())
         L.setdefault("gate", []).append(np.array([{"nav2": 0, "zero": 1, "cmd": 2}[g] for g in self.gate]))
 
     def close(self):
