@@ -47,6 +47,8 @@ import rmf_adapter.vehicletraits as traits
 FLEET = "navrl"
 MAP = "L1"
 REACHED = 0.3          # m: a waypoint counts as reached (Nav2 goal tolerance is 0.25)
+SPEED = 0.26           # m/s: the Waffle's top speed, for arrival estimates (was 0.2: every
+                       # estimate ran late and Open-RMF kept replanning)
 
 
 class Nav2Robot:
@@ -129,6 +131,15 @@ class CommandHandle(adpt.RobotCommandHandle):
                     return
                 self.target = wp
                 x, y, yaw = wp.position
+                with self.lock:
+                    # report the lane being travelled (as the template does), not "off grid":
+                    # off-grid reports made every update a new start and Open-RMF kept replanning
+                    lane = None
+                    if wp.graph_index is not None and self.last_waypoint is not None \
+                            and wp.graph_index != self.last_waypoint:
+                        lane = self.graph.lane_from(self.last_waypoint, wp.graph_index)
+                    if lane is not None:
+                        self.on_lane, self.on_waypoint = lane.index, None
                 self.robot.navigate(x, y, yaw)
                 while not self.quit.is_set():
                     time.sleep(0.1)
@@ -140,7 +151,7 @@ class CommandHandle(adpt.RobotCommandHandle):
                     if self.robot.status in ("failed", "rejected"):
                         self.robot.navigate(x, y, yaw)        # retry, as an operator would
                     d = math.hypot(x - p[0], y - p[1])
-                    next_arrival_estimator(k, timedelta(seconds=d / 0.2))
+                    next_arrival_estimator(k, timedelta(seconds=d / SPEED))
                 with self.lock:
                     if wp.graph_index is not None:
                         self.on_waypoint = wp.graph_index
@@ -176,6 +187,11 @@ class CommandHandle(adpt.RobotCommandHandle):
         with self.lock:
             if self.on_waypoint is not None and self._at(*self.graph.get_waypoint(self.on_waypoint).location):
                 self.update_handle.update_current_waypoint(self.on_waypoint, pos[2])
+            elif self.on_lane is not None:
+                lane = self.graph.get_lane(self.on_lane)
+                rev = self.graph.lane_from(lane.exit.waypoint_index, lane.entry.waypoint_index)
+                lanes = [self.on_lane] + ([rev.index] if rev is not None else [])
+                self.update_handle.update_current_lanes(pos, lanes)
             elif self.target is not None and self.target.graph_index is not None:
                 self.update_handle.update_off_grid_position(pos, self.target.graph_index)
             else:
@@ -185,7 +201,7 @@ class CommandHandle(adpt.RobotCommandHandle):
 def make_traits():
     # TurtleBot3 Waffle, as in Gazebo and nav2_mppi*.yaml
     profile = traits.Profile(geometry.make_final_convex_circle(0.22),
-                             geometry.make_final_convex_circle(0.35))
+                             geometry.make_final_convex_circle(0.25))   # vicinity: just above the footprint
     t = traits.VehicleTraits(linear=traits.Limits(0.26, 1.0), angular=traits.Limits(1.0, 2.0),
                              profile=profile)
     t.differential.reversible = False
@@ -262,8 +278,12 @@ def main(argv=sys.argv):
                 h = CommandHandle(f"robot{i}", node, nav_graph, robots[i], adapter, starts[0],
                                   a.state_loss, random.Random(rng.random()))
                 handles[i] = h
-                fleet.add_robot(h, f"robot{i}", profile, [starts[0]],
-                                lambda uh, h=h: setattr(h, "update_handle", uh))
+                def on_handle(uh, h=h):
+                    # Open-RMF's own "make way": idle robots (e.g. parked at their goal) get out of
+                    # the way of others' plans. Off by default; on, to give Open-RMF its best setup.
+                    uh.enable_responsive_wait(True)
+                    h.update_handle = uh
+                fleet.add_robot(h, f"robot{i}", profile, [starts[0]], on_handle)
                 node.get_logger().info(f"added robot{i} to Open-RMF fleet {FLEET}")
                 pending.discard(i)
 

@@ -32,7 +32,12 @@ def segment_clear(scn, p, q, clear):
     return all(scn.clearance_at(p + (q - p) * t) >= clear for t in np.linspace(0, 1, n))
 
 
-def build(scn, starts, goals, radius=0.22, margin=0.05, spacing=0.5):
+def build(scn, starts, goals, radius=0.22, margin=0.05, spacing=0.5, narrow=0.7):
+    """Two-level lattice, close to how a person draws an Open-RMF graph: waypoints every 1 m in
+    open space and every 0.5 m only in narrow passages (clearance < `narrow`), so a corridor gets
+    one lane down its middle and rooms get a sparse grid. (A uniform 0.5 m lattice made parallel
+    lanes 0.5 m apart everywhere: Open-RMF saw conflicts between neighbouring lanes and its
+    negotiation failed hundreds of times per episode.)"""
     clear = radius + margin
     W, H = scn.size
     xs = np.arange(spacing / 2, W, spacing)
@@ -41,15 +46,19 @@ def build(scn, starts, goals, radius=0.22, margin=0.05, spacing=0.5):
     for j, y in enumerate(ys):
         for i, x in enumerate(xs):
             p = np.array([x, y])
-            if scn.clearance_at(p) >= clear:
+            c = scn.clearance_at(p)
+            if c >= clear and ((i % 2 == 0 and j % 2 == 0) or c < narrow):
                 idx[(i, j)] = len(verts)
                 verts.append({"p": p, "name": "", "parking": False})
     lanes = set()
     for (i, j), a in idx.items():
-        for di, dj in ((1, 0), (0, 1)):
-            b = idx.get((i + di, j + dj))
-            if b is not None and segment_clear(scn, verts[a]["p"], verts[b]["p"], clear):
-                lanes.add((a, b))
+        for di, dj in ((1, 0), (0, 1)):      # nearest kept waypoint to the right / above, <= 1 m
+            for k in (1, 2):
+                b = idx.get((i + k * di, j + k * dj))
+                if b is not None:
+                    if segment_clear(scn, verts[a]["p"], verts[b]["p"], clear):
+                        lanes.add((a, b))
+                    break
     lattice = list(range(len(verts)))
 
     def attach(p, name, parking):
