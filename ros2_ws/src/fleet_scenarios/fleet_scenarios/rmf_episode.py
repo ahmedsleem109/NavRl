@@ -85,12 +85,13 @@ class RmfRunner(RmfDispatch, Runner):
 class RmfPolicyRunner(RmfDispatch, PolicyRunner):
     """Open-RMF + navRl: Open-RMF drives through Nav2; navRl gates the integrated robots."""
 
-    def __init__(self, starts, goals, timeout, server_cmd, foreign, **kw):
+    def __init__(self, starts, goals, timeout, server_cmd, foreign, use_rmf=True, **kw):
         PolicyRunner.__init__(self, starts, goals, timeout, server_cmd, **kw)
         self._rmf_init(foreign)
+        self.use_rmf = use_rmf
 
     def send_goal(self, i):
-        if i in self.foreign:
+        if i in self.foreign or not self.use_rmf:   # navRl alone: each robot's own Nav2 goal
             PolicyRunner.send_goal(self, i)
         elif not self.dispatched[i]:
             self.dispatch(i)
@@ -112,7 +113,9 @@ def main():
     ap.add_argument("--foreign", type=int, nargs="*", default=[])
     ap.add_argument("--navrl", help="training run / policy dir: Open-RMF + navRl")
     ap.add_argument("--ckpt", default="agent_best.pt")
-    ap.add_argument("--state-loss", type=float, default=0.0, help="recorded in meta (set on the adapter)")
+    ap.add_argument("--state-loss", type=float, default=0.0,
+                    help="Open-RMF: set on the adapter (recorded here); navRl alone: neighbour message loss")
+    ap.add_argument("--no-rmf", action="store_true", help="with --navrl: navRl alone, no Open-RMF")
     ap.add_argument("--python", default=os.path.join(REPO, ".venv-gpu/bin/python"))
     ap.add_argument("--timeout", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
@@ -129,8 +132,10 @@ def main():
                "--ckpt", a.ckpt, "--task-file", task_file, "--task", a.task, "--seed", str(a.seed)]
         if a.foreign:
             cmd += ["--uncoop"] + [str(i) for i in a.foreign]
-        node = RmfPolicyRunner(task["starts"], task["goals"], timeout, cmd, a.foreign)
-        method = "rmf_navrl"
+        if a.no_rmf:
+            cmd += ["--msg-loss", str(a.state_loss)]
+        node = RmfPolicyRunner(task["starts"], task["goals"], timeout, cmd, a.foreign, use_rmf=not a.no_rmf)
+        method = "navrl" if a.no_rmf else "rmf_navrl"
     else:
         node = RmfRunner(task["starts"], task["goals"], timeout, a.foreign)
         method = "rmf"

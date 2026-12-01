@@ -96,8 +96,9 @@ class Nav2Robot:
 class CommandHandle(adpt.RobotCommandHandle):
     """Follows Open-RMF paths with Nav2 (adapted from the template's RobotCommandHandle)."""
 
-    def __init__(self, name, node, nav_graph, robot, adapter, start, state_loss, rng):
+    def __init__(self, name, node, nav_graph, robot, adapter, start, state_loss, rng, direct=False):
         adpt.RobotCommandHandle.__init__(self)
+        self.direct = direct
         self.name, self.node, self.graph, self.robot, self.adapter = name, node, nav_graph, robot, adapter
         self.state_loss, self.rng = state_loss, rng
         self.update_handle = None
@@ -114,6 +115,8 @@ class CommandHandle(adpt.RobotCommandHandle):
 
     # ------------------------------------------------------------ Open-RMF -> robot
     def stop(self):
+        if self.direct:      # traffic stops are navRl's job in this mode
+            return
         self.quit.set()
         if self.thread is not None and self.thread.is_alive() and threading.current_thread() is not self.thread:
             self.thread.join()
@@ -121,6 +124,8 @@ class CommandHandle(adpt.RobotCommandHandle):
         self.robot.stop()
 
     def follow_new_path(self, waypoints, next_arrival_estimator, path_finished_callback):
+        if self.direct:
+            return self._follow_direct(waypoints, next_arrival_estimator, path_finished_callback)
         self.stop()
         self.quit.clear()
         path = list(enumerate(waypoints))
@@ -163,6 +168,49 @@ class CommandHandle(adpt.RobotCommandHandle):
                     time.sleep(0.1)
             if not self.quit.is_set():
                 path_finished_callback()
+
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
+
+    # ------------------------------------------------------------ Open-RMF + navRl
+    def _follow_direct(self, waypoints, next_arrival_estimator, path_finished_callback):
+        """Open-RMF + navRl: Open-RMF decides where each robot goes (tasks); navRl decides local
+        right-of-way. The robot drives through its own Nav2 straight to the path's destination,
+        without Open-RMF's schedule holds; navRl's velocity gate does the yielding. (Following
+        Open-RMF's timed waypoints *and* navRl's manoeuvres deadlocked: navRl moved robots off
+        Open-RMF's lanes while Open-RMF kept holding them for a schedule that no longer applied.)
+        A replan to the same destination does not restart Nav2 (goal churn)."""
+        k, wp = len(waypoints) - 1, waypoints[-1]
+        x, y, yaw = wp.position
+        self.cb = (next_arrival_estimator, path_finished_callback, k)
+        same = self.target is not None and math.hypot(x - self.target.position[0], y - self.target.position[1]) < 0.05
+        self.target = wp
+        with self.lock:
+            self.on_waypoint, self.on_lane = None, None
+        if same and self.thread is not None and self.thread.is_alive():
+            return
+        self.quit.set()
+        if self.thread is not None and self.thread.is_alive() and threading.current_thread() is not self.thread:
+            self.thread.join()
+        self.quit.clear()
+
+        def run():
+            self.robot.navigate(x, y, yaw)
+            while not self.quit.is_set():
+                time.sleep(0.1)
+                p = self.robot.pose
+                if p is None:
+                    continue
+                est, done_cb, kk = self.cb
+                if self._at(x, y) or self.robot.status == "succeeded":
+                    with self.lock:
+                        if wp.graph_index is not None:
+                            self.on_waypoint = self.last_waypoint = wp.graph_index
+                    done_cb()
+                    return
+                if self.robot.status in ("failed", "rejected"):
+                    self.robot.navigate(x, y, yaw)
+                est(kk, timedelta(seconds=math.hypot(x - p[0], y - p[1]) / SPEED))
 
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
@@ -237,7 +285,15 @@ def main(argv=sys.argv):
     ap.add_argument("--robots", type=int, nargs="+", required=True, help="integrated robot indices")
     ap.add_argument("--state-loss", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--no-responsive-wait", action="store_true",
+                    help="Open-RMF + navRl: navRl alone moves idle robots out of the way (two "
+                         "make-way mechanisms pushed the same robots in different directions)")
+    ap.add_argument("--direct", action="store_true",
+                    help="Open-RMF + navRl: Open-RMF assigns destinations, navRl owns local traffic "
+                         "(no schedule holds; responsive wait off)")
     a = ap.parse_args(rclpy.utilities.remove_ros_args(argv)[1:])
+    if a.direct:
+        a.no_responsive_wait = True
 
     node = rclpy.node.Node(f"{FLEET}_command_handle")
     node.set_parameters([Parameter("use_sim_time", Parameter.Type.BOOL, True)])
@@ -276,12 +332,12 @@ def main(argv=sys.argv):
                     node.get_logger().error(f"robot{i}: no plan start near {pose}")
                     continue
                 h = CommandHandle(f"robot{i}", node, nav_graph, robots[i], adapter, starts[0],
-                                  a.state_loss, random.Random(rng.random()))
+                                  a.state_loss, random.Random(rng.random()), direct=a.direct)
                 handles[i] = h
                 def on_handle(uh, h=h):
                     # Open-RMF's own "make way": idle robots (e.g. parked at their goal) get out of
                     # the way of others' plans. Off by default; on, to give Open-RMF its best setup.
-                    uh.enable_responsive_wait(True)
+                    uh.enable_responsive_wait(not a.no_responsive_wait)
                     h.update_handle = uh
                 fleet.add_robot(h, f"robot{i}", profile, [starts[0]], on_handle)
                 node.get_logger().info(f"added robot{i} to Open-RMF fleet {FLEET}")

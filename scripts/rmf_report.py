@@ -1,9 +1,9 @@
-"""Open-RMF vs Open-RMF + navRl in Gazebo (output of gz_rmf_batch.sh), per condition.
+"""Open-RMF alone vs navRl alone in Gazebo (output of gz_rmf_batch.sh), per condition.
 
 python scripts/rmf_report.py results/gazebo/rmf_wh8 [--md docs/rmf_table.md]
 
 Conditions: A all robots in Open-RMF; B 2 foreign plain-Nav2 robots (1 at 4 robots);
-C 30 % of robot state updates lost; D = B + C. "robots reached" counts all robots, foreign included.
+C 30 % of robot state updates (Open-RMF) or neighbour messages (navRl) lost; D = B + C. "robots reached" counts all robots, foreign included.
 """
 import argparse
 import glob
@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from a2_report import episode, wilson  # noqa: E402
 
 COND = {"A": "all integrated", "B": "foreign robots", "C": "30 % state loss", "D": "foreign + loss"}
-NAME = {"rmf": "Open-RMF", "navrl": "Open-RMF + navRl"}
+NAME = {"rmf": "Open-RMF", "navrl": "navRl (no Open-RMF)"}
 
 
 def main():

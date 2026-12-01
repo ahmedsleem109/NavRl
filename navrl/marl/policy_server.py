@@ -76,6 +76,8 @@ def main():
     ap.add_argument("--uncoop", type=int, nargs="*", default=[],
                     help="robots that don't run navRl (e.g. another vendor's plain Nav2): sensed, "
                          "no messages, always proceed, as non-cooperative robots in training")
+    ap.add_argument("--msg-loss", type=float, default=0.0,
+                    help="probability that each neighbour message is lost (comparison condition C/D)")
     a = ap.parse_args()
     torch.manual_seed(a.seed)
     torch.set_num_threads(1)
@@ -90,12 +92,15 @@ def main():
     env.coop[:] = True
     for i in a.uncoop:
         env.coop[:, i] = False
-    env.loss_rate[:] = 0.0
+    env.loss_rate[:] = a.msg_loss
     sp = env.spec_tab[env.rtype]
     env.rad, env.vmax, env.vmin, env.wmax, env.accv, env.accw = sp.unbind(-1)
     env.boff, env.brad = env.body_tab[env.rtype].unbind(-1)
     agent = Agent(env.obs_dim, env.N, env.n_actions)
-    agent.load_state_dict(torch.load(f"{a.run}/{a.ckpt}", map_location="cpu"))
+    sd = torch.load(f"{a.run}/{a.ckpt}", map_location="cpu")
+    # the centralized critic is sized for the training robot count and only used in training;
+    # each robot's decisions need the actor (and obs normalization) only
+    agent.load_state_dict({k: v for k, v in sd.items() if not k.startswith("critic.")}, strict=False)
     agent.eval()
     goals = env.goal[0].clone()
     last_target = goals.tolist()

@@ -10,3 +10,4 @@ results/
 *.onnx
 *.egg-info/
 .venv-gpu/
+.rmf_schedule_node.yaml
