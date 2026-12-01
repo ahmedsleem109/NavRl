@@ -43,6 +43,15 @@ Each task has a **Done when** line. If a task isn't on this list, it's not in sc
 - A2 (partial, stopped on purpose): default Nav2 in Gazebo, 13/13 episodes deadlocked, 0/43 robots
   reached the goal (`docs/a2_gazebo_b0.md`). Resumable for the Gazebo demo (R9) if needed.
 
+## Status 2026-12-01 (open-source release track)
+- ✅ R9 Gazebo/Nav2 transfer, 4 robots, corridor 1.1 m: learned + Nav2 9/10 vs plain Nav2 0/10 (`docs/r9_table.md`); 3D video `docs/media/gazebo_demo.mp4`
+- ✅ R6 generalisation: one policy (corridors, intersections, aisles) on the unseen warehouse: 87-89 % at 8 robots vs best rule <= 52 % (`docs/r6_generalisation.md`)
+- ✅ R7-gap: warehouse added to training changes nothing (-1.0..+1.6 pts): no generalisation gap; the 8-robot shortfall to 90 % is not about layout (`docs/r7_warehouse_in_training.md`)
+- ⏳ Gazebo 8 robots, unseen warehouse (seeds 6000+), learned (mixed_v1) vs plain Nav2: batch `results/gazebo/r10_wh8`
+- ⏳ Open-RMF comparison: code written, needs `sudo apt install` of the Open-RMF packages (`docs/openrmf_comparison.md`)
+- ✅ Release prep: Apache-2.0, README, pretrained policies, Dockerfile, CI (not yet published)
+- Next: diagnose the 8-robot failures by cause (plain-Nav2 robots / timeouts / jams) before more training
+
 ---
 
 ## Stage R: Learned policy (the project)
