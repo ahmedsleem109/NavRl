@@ -5,6 +5,7 @@ ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
 runs/
+!policies/
 results/
 *.onnx
 *.egg-info/

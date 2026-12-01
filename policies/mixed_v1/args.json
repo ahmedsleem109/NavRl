@@ -1,0 +1,38 @@
+{
+ "scenario": [
+  "corridor_swap",
+  "intersection",
+  "warehouse_aisles"
+ ],
+ "width": [
+  1.1,
+  1.4,
+  1.8
+ ],
+ "robots": [
+  4,
+  6,
+  8
+ ],
+ "envs": 2048,
+ "steps": 200000000.0,
+ "tasks": 64,
+ "eval_tasks": 64,
+ "seed": 0,
+ "max_temp": 78.0,
+ "init": "runs/r5b_corridor_n4_mv/agent_best.pt",
+ "eval_greedy": false,
+ "fleet": [
+  "burger",
+  "waffle",
+  "delivery"
+ ],
+ "p_uncoop": 0.15,
+ "msg_loss": 0.3,
+ "make_way": true,
+ "body": false,
+ "act_delay": 0.0,
+ "obs_noise": 0.0,
+ "ext_obs": false,
+ "out": "runs/r6_mix"
+}

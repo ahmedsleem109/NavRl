@@ -1,9 +1,15 @@
 [project]
 name = "navrl"
-version = "0.0.1"
-description = "MARL coordination layer for Nav2: 2D training env, baselines, metrics"
+version = "0.1.0"
+description = "Decentralized learned right-of-way for mixed-vendor robot fleets (ROS 2 / Nav2)"
+readme = "README.md"
+license = {text = "Apache-2.0"}
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "gymnasium", "pettingzoo", "matplotlib", "pandas", "pyyaml"]
+dependencies = ["numpy", "scipy", "matplotlib", "pandas", "pyyaml"]
+
+[project.optional-dependencies]
+rl = ["torch>=2.1"]
+dev = ["pytest"]
 
 [build-system]
 requires = ["setuptools>=64"]

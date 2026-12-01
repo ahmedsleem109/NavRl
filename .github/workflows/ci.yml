@@ -1,0 +1,15 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e . pytest
+      - run: pytest -q tests
+      - name: pretrained policy smoke test (CPU)
+        run: python scripts/eval_unseen.py policies/mixed_v1 --scenario corridor_swap --widths 1.1 --robots 4 --tasks 4 --envs 4 --seed0 7000 --methods learned always
