@@ -46,6 +46,15 @@ learned-policy robots run the corridor policy `policies/corridor_n4_gazebo`.
 | plain Nav2 | 0 / 10 | 0 % |
 | **navRl + Nav2** | **9 / 10** | **92 %** |
 
+**Gazebo + Nav2, 8 robots, unseen warehouse, 10 fresh tasks**
+([docs/r10_gazebo_8robots.md](docs/r10_gazebo_8robots.md)). The policy `policies/mixed_v1` never
+saw this layout.
+
+| method | tasks fully completed | robots reached | mean makespan | contacts |
+|---|---|---|---|---|
+| plain Nav2 | 7 / 10 | 82 % | 157 s | 5 |
+| **navRl + Nav2** | **10 / 10** | **100 %** | **109 s** | **0** |
+
 **Unseen layout.** One policy was trained on corridors, intersections and warehouse aisles, then
 tested on a full warehouse it never saw: parking, 12 rack aisles, a packing room with 2 doorways.
 128 held-out tasks per row ([docs/r6_generalisation.md](docs/r6_generalisation.md)).
@@ -65,7 +74,6 @@ tested on a full warehouse it never saw: parking, 12 rack aisles, a packing room
 baseline, not deployable as is.
 
 **What is not shown yet:**
-- 8 robots in Gazebo.
 - The comparison with Open-RMF. Planned conditions: Open-RMF alone vs Open-RMF + navRl, with
   some robots not integrated, and with message loss.
 
@@ -147,8 +155,8 @@ docs/              result write-ups and media
   physical robots.
 - navRl decides right-of-way. It is **not** a safety system: the robot's own safety layer must
   stay in charge.
-- Gazebo results so far are 4 robots of one type in a corridor. 8 robots and mixed fleets in
-  Gazebo are next.
+- Gazebo results so far use one robot type (TurtleBot3 Waffle). Mixed fleets and foreign
+  plain-Nav2 robots in Gazebo come with the Open-RMF comparison.
 
 ## Using this on a real fleet?
 
