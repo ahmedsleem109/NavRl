@@ -24,12 +24,25 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
     ap.add_argument("--md")
+    ap.add_argument("--tol", type=float, default=0.3,
+                    help="a robot has arrived once within this distance of its goal (m), the same rule "
+                         "for both methods: Nav2's goal tolerance (0.25) + 5 cm. Both drive the last "
+                         "metres with Nav2, which stops anywhere inside its tolerance. 0: as logged")
     a = ap.parse_args()
     cache, tot = {}, {}
     for f in sorted(glob.glob(os.path.join(a.dir, "*_[ABCDE]_*.npz"))):
         stem = os.path.basename(f)[:-4]
         cond, method = stem.split("_")[-2:]
         m = episode(f, cache)
+        if a.tol:
+            z = np.load(f, allow_pickle=True)
+            d = np.linalg.norm(z["pos"] - z["goals"][None, :, :2], axis=-1)       # (T, N)
+            hit = d < a.tol
+            arrived = hit.any(0)
+            m["frac_reached"] = float(arrived.mean())
+            m["success"] = bool(arrived.all())
+            if m["success"]:
+                m["makespan"] = float(z["t"][hit.argmax(0)].max())
         t = tot.setdefault((cond, method), {"n": 0, "s": 0, "fr": [], "mk": [], "c": 0, "gap": []})
         t["n"] += 1; t["s"] += int(m["success"]); t["fr"].append(m["frac_reached"])
         t["c"] += m["collisions"]; t["gap"].append(m["min_separation"])
