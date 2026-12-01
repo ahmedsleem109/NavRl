@@ -195,10 +195,16 @@ def make_traits():
 def accept_go_to_place(fleet):
     """Accept the task types rmf_episode sends (patrol = go to place(s)); the API name differs
     between rmf_fleet_adapter versions, so try what exists."""
+    def consider(description):
+        # rmf_fleet_adapter_python 2.1.8 (Humble): the callback returns a Confirmation
+        confirm = adpt.fleet_update_handle.Confirmation()
+        confirm.accept()
+        return confirm
+
     for name in ("consider_patrol_requests",):
         fn = getattr(fleet, name, None)
         if fn is not None:
-            fn(lambda desc, confirm: confirm.accept())
+            fn(consider)
             return name
     fn = getattr(fleet, "accept_task_requests", None)
     if fn is not None:                                   # legacy task API
@@ -270,7 +276,8 @@ def main(argv=sys.argv):
         for i, h in handles.items():
             node.get_logger().info(f"robot{i}: state updates lost {h.lost_updates}/{h.sent_updates}")
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":

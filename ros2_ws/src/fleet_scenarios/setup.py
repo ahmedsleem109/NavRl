@@ -14,5 +14,7 @@ setup(
     entry_points={"console_scripts": ["run_scenario = fleet_scenarios.run_scenario:main",
                                       "solo_check = fleet_scenarios.solo_check:main",
                                       "run_policy = fleet_scenarios.run_policy:main",
-                                      "record_video = fleet_scenarios.record_video:main"]},
+                                      "record_video = fleet_scenarios.record_video:main",
+                                      "rmf_nav2_adapter = fleet_scenarios.rmf_nav2_adapter:main",
+                                      "rmf_episode = fleet_scenarios.rmf_episode:main"]},
 )

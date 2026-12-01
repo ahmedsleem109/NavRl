@@ -73,6 +73,9 @@ def main():
     ap.add_argument("--robot", default="waffle", help="robot type of every Gazebo robot")
     ap.add_argument("--greedy", action="store_true", help="argmax actions (default: sampled, as trained)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--uncoop", type=int, nargs="*", default=[],
+                    help="robots that don't run navRl (e.g. another vendor's plain Nav2): sensed, "
+                         "no messages, always proceed, as non-cooperative robots in training")
     a = ap.parse_args()
     torch.manual_seed(a.seed)
     torch.set_num_threads(1)
@@ -85,6 +88,8 @@ def main():
     k = env.fleet.index(a.robot)
     env.rtype[:] = k
     env.coop[:] = True
+    for i in a.uncoop:
+        env.coop[:, i] = False
     env.loss_rate[:] = 0.0
     sp = env.spec_tab[env.rtype]
     env.rad, env.vmax, env.vmin, env.wmax, env.accv, env.accw = sp.unbind(-1)
@@ -113,8 +118,9 @@ def main():
             d = agent.dist(obs)
             act = d.probs.argmax(-1) if a.greedy else d.sample()
             # same action handling as BatchedEnv.step
+            act = torch.where(env.coop, act, torch.full_like(act, PROCEED))   # plain Nav2
             if env.n_actions > 3:
-                parked = torch.where(act != BACK_OFF, act, torch.full_like(act, YIELD))
+                parked = torch.where(env.coop & (act != BACK_OFF), act, torch.full_like(act, YIELD))
                 act = torch.where(env.arrived, parked, act)
             else:
                 act = torch.where(env.arrived, torch.zeros_like(act), act)
