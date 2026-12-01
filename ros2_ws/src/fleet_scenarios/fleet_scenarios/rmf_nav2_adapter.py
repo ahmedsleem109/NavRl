@@ -47,6 +47,7 @@ import rmf_adapter.vehicletraits as traits
 FLEET = "navrl"
 MAP = "L1"
 REACHED = 0.3          # m: a waypoint counts as reached (Nav2 goal tolerance is 0.25)
+FINAL = 0.2            # m: ... the last one (the robot's goal; the episode needs 0.25)
 SPEED = 0.26           # m/s: the Waffle's top speed, for arrival estimates (was 0.2: every
                        # estimate ran late and Open-RMF kept replanning)
 
@@ -146,12 +147,23 @@ class CommandHandle(adpt.RobotCommandHandle):
                     if lane is not None:
                         self.on_lane, self.on_waypoint = lane.index, None
                 self.robot.navigate(x, y, yaw)
+                resent = time.time()
                 while not self.quit.is_set():
                     time.sleep(0.1)
                     p = self.robot.pose
                     if p is None:
                         continue
-                    if self._at(x, y) or self.robot.status == "succeeded":
+                    last = k == len(path) - 1
+                    if last:
+                        # the final waypoint is the robot's goal: done only within FINAL (the
+                        # episode counts a robot as arrived within 0.25 m, like navRl's Nav2
+                        # goal); Nav2 "succeeded" at 0.25 m is re-sent until then
+                        if math.hypot(x - p[0], y - p[1]) < FINAL:
+                            break
+                        if self.robot.status == "succeeded" and time.time() - resent > 2.0:
+                            self.robot.navigate(x, y, yaw)
+                            resent = time.time()
+                    elif self._at(x, y) or self.robot.status == "succeeded":
                         break
                     if self.robot.status in ("failed", "rejected"):
                         self.robot.navigate(x, y, yaw)        # retry, as an operator would
