@@ -25,7 +25,7 @@ def main():
     ap.add_argument("dir")
     ap.add_argument("--md")
     ap.add_argument("--tol", type=float, default=0.3,
-                    help="a robot has arrived once within this distance of its goal (m), the same rule "
+                    help="a robot is on its goal when within this distance of its goal (m), the same rule "
                          "for both methods: Nav2's goal tolerance (0.25) + 5 cm. Both drive the last "
                          "metres with Nav2, which stops anywhere inside its tolerance. 0: as logged")
     a = ap.parse_args()
@@ -34,22 +34,28 @@ def main():
         stem = os.path.basename(f)[:-4]
         cond, method = stem.split("_")[-2:]
         m = episode(f, cache)
-        if a.tol:
-            z = np.load(f, allow_pickle=True)
-            d = np.linalg.norm(z["pos"] - z["goals"][None, :, :2], axis=-1)       # (T, N)
-            hit = d < a.tol
-            arrived = hit.any(0)
-            m["frac_reached"] = float(arrived.mean())
-            m["success"] = bool(arrived.all())
-            if m["success"]:
-                m["makespan"] = float(z["t"][hit.argmax(0)].max())
-        t = tot.setdefault((cond, method), {"n": 0, "s": 0, "fr": [], "mk": [], "c": 0, "gap": []})
+        z = np.load(f, allow_pickle=True)
+        d = np.linalg.norm(z["pos"] - z["goals"][None, :, :2], axis=-1)           # (T, N)
+        hit = d < a.tol
+        m["frac_touched"] = float(hit.any(0).mean())
+        # success: every robot parked on its goal at the same time at the end of the episode (the
+        # runner ends an episode once all robots have been parked together for 2 s). Touching the
+        # goal and leaving again does not count.
+        m["frac_reached"] = float(hit[-1].mean())
+        m["success"] = bool(hit[-1].all())
+        if m["success"]:
+            ok = hit.all(1)
+            bad = np.where(~ok)[0]
+            k = bad[-1] + 1 if len(bad) else 0
+            m["makespan"] = float(z["t"][k])
+        t = tot.setdefault((cond, method), {"n": 0, "s": 0, "fr": [], "ft": [], "mk": [], "c": 0, "gap": []})
+        t["ft"].append(m["frac_touched"])
         t["n"] += 1; t["s"] += int(m["success"]); t["fr"].append(m["frac_reached"])
         t["c"] += m["collisions"]; t["gap"].append(m["min_separation"])
         if m["success"]:
             t["mk"].append(m["makespan"])
-    lines = ["| condition | method | episodes | success (95 % CI) | robots reached | makespan (s, successes) | "
-             "contacts | min body gap (m) |", "|---|---|---|---|---|---|---|---|"]
+    lines = ["| condition | method | episodes | success (95 % CI) | robots on goal at end | touched goal | makespan (s, successes) | "
+             "contacts | min body gap (m) |", "|---|---|---|---|---|---|---|---|---|"]
     for c in "ABCDE":
         for meth in ("rmf", "navrl"):
             if (c, meth) not in tot:
@@ -58,7 +64,7 @@ def main():
             lo, hi = wilson(t["s"], t["n"])
             mk = f"{np.mean(t['mk']):.0f}" if t["mk"] else "–"
             lines.append(f"| {c}: {COND[c]} | {NAME[meth]} | {t['n']} | {t['s']}/{t['n']} ({lo:.0%}–{hi:.0%}) | "
-                         f"{np.mean(t['fr']):.0%} | {mk} | {t['c']} | {min(t['gap']):.2f} |")
+                         f"{np.mean(t['fr']):.0%} | {np.mean(t['ft']):.0%} | {mk} | {t['c']} | {min(t['gap']):.2f} |")
     out = "\n".join(lines)
     print(out)
     if a.md:

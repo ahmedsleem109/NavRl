@@ -80,6 +80,8 @@ def main():
                     help="probability that each neighbour message is lost (comparison condition C/D)")
     ap.add_argument("--liveness", action="store_true",
                     help="liveness layer: convoy retreat + deadlock planner (navrl/marl/liveness.py)")
+    ap.add_argument("--no-park", action="store_true",
+                    help="no parking guard (navrl/marl/park.py): arrived robots then may leave their goals")
     a = ap.parse_args()
     torch.manual_seed(a.seed)
     torch.set_num_threads(1)
@@ -108,6 +110,8 @@ def main():
     if a.liveness:
         from navrl.marl.liveness import Liveness
         live = Liveness(env, log=lambda m: print(m, file=sys.stderr, flush=True))
+    from navrl.marl.park import ParkGuard
+    park = None if a.no_park else ParkGuard(env)
     goals = env.goal[0].clone()
     last_target = goals.tolist()
     print(json.dumps({"ready": True, "n": env.N, "n_actions": env.n_actions}), flush=True)
@@ -116,7 +120,10 @@ def main():
         with torch.no_grad():
             env.pose[0] = torch.tensor(msg["pose"], dtype=torch.float32)
             env.vel[0] = torch.tensor(msg["vel"], dtype=torch.float32)
-            env.arrived[0] = torch.tensor(msg["arrived"], dtype=torch.bool)
+            if park is not None:
+                env.arrived[0] = torch.tensor(park.arrived_flags(np.asarray(msg["pose"])[:, :2]))
+            else:
+                env.arrived[0] = torch.tensor(msg["arrived"], dtype=torch.bool)
             env.t[0] = msg["t"]
             env.d2g = env._d2g()
             if not msg.get("decide", True):
@@ -138,8 +145,11 @@ def main():
             else:
                 act = torch.where(env.arrived, torch.zeros_like(act), act)
             over = [None] * env.N
+            if park is not None:
+                act, over = park.step(float(msg["t"]), act, np.asarray(msg["pose"])[:, :2])
             if live is not None:
-                act, over = live.step(float(msg["t"]), act)
+                act, over_l = live.step(float(msg["t"]), act)
+                over = [ol if ol is not None else op for ol, op in zip(over_l, over)]
             ours = torch.tensor([[o is not None for o in over]])
             env.action = act
             target = goals[None].clone()

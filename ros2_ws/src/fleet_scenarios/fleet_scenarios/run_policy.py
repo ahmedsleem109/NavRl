@@ -47,6 +47,7 @@ class PolicyRunner(Runner):
         # CBF safety filter on every command that reaches a navRl robot (None: off)
         self.shield = SafetyFilter(self.n, np.ones(self.n, bool)) if shield else None
         self.mode = np.zeros(self.n, int)   # liveness layer mode from the policy server
+        self.not_ours = set()               # other vendors' robots: never driven by navRl
         self.srv = subprocess.Popen(server_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     text=True, cwd=REPO)
         hello = json.loads(self.srv.stdout.readline())
@@ -133,7 +134,7 @@ class PolicyRunner(Runner):
         if decide:
             self.next_decision += self.decision_dt
         msg = {"t": self.now() - self.t0, "pose": self.pose.tolist(), "vel": self.vel.tolist(),
-               "arrived": self.done.astype(int).tolist(), "decide": bool(decide)}
+               "arrived": self.at_goal().astype(int).tolist(), "decide": bool(decide)}
         self.srv.stdin.write(json.dumps(msg) + "\n")
         self.srv.stdin.flush()
         out = json.loads(self.srv.stdout.readline())
@@ -148,7 +149,15 @@ class PolicyRunner(Runner):
             if a == YIELD or (a == PROCEED and self.done[i] and at_goal):
                 self.gate[i] = "zero"
                 self._publish(i, 0.0, 0.0)
-            elif a == PROCEED and self.driver == "trained":
+            elif a == PROCEED and (self.driver == "trained" or (
+                    self.done[i] and i not in self.not_ours
+                    and np.linalg.norm(self.pose[i][:2] - self.goals[i]) < 0.8)):
+                # back to its goal after making way: the last < 0.8 m with the local controller
+                # (Nav2's MPPI stalled 0.4 m short of the goal, s5003_E park test)
+                if self.gate[i] == "nav2" and self.handles[i] is not None and self.nav_active[i]:
+                    self.handles[i].cancel_goal_async()
+                    self.nav_active[i] = False
+                    self.seq[i] += 1
                 self.gate[i] = "cmd"
                 self._publish(i, *self.cmd_f[i])
             elif a == PROCEED:
@@ -228,6 +237,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     np.savez_compressed(a.out, **{k: np.asarray(v) for k, v in node.log.items()},
                         goals=node.goals, retries=node.retries,
+                        t_success=np.nan if node.t_success is None else node.t_success,
                         goal_events=np.asarray(node.goal_events).reshape(-1, 2),
                         stalls=node.stalls, missed=node.missed,
                         t0_abs=node.t0 if node.t0 is not None else np.nan,

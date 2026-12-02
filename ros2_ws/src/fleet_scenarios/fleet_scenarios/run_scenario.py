@@ -38,6 +38,9 @@ class Runner(Node):
         self.goal_yaw = goals[:, 2] if goals.shape[1] > 2 else None
         self.timeout = timeout
         self.goal_tol = goal_tol
+        # success = every robot parked on its goal at the same time, held for `hold` s (a robot
+        # that reached its goal and then moved aside for another does not count until it is back)
+        self.park_tol, self.hold, self.parked_t, self.t_success = goal_tol + 0.05, 2.0, None, None
         self.pose = np.array(starts, float)
         self.vel = np.zeros((self.n, 2))
         self.done = np.zeros(self.n, bool)
@@ -107,8 +110,23 @@ class Runner(Node):
             self.retries[i] += 1
             self.handles[i] = ("retry_at", self.now() + 2.0)  # re-send after 2 s
 
+    def at_goal(self):
+        return np.linalg.norm(self.pose[:, :2] - self.goals, axis=1) < self.park_tol
+
     def finished(self):
-        return self.t0 is not None and (self.done.all() or self.now() - self.t0 > self.timeout)
+        if self.t0 is None:
+            return False
+        if self.t_success is not None:
+            return True
+        if self.at_goal().all():
+            if self.parked_t is None:
+                self.parked_t = self.now()
+            if self.now() - self.parked_t >= self.hold:
+                self.t_success = self.parked_t - self.t0
+                return True
+        else:
+            self.parked_t = None
+        return self.now() - self.t0 > self.timeout
 
     def _tick(self):
         if self.t0 is None:
@@ -120,7 +138,7 @@ class Runner(Node):
             return
         for i in range(self.n):
             h = self.handles[i]
-            if not self.done[i] and isinstance(h, tuple) and self.now() >= h[1]:
+            if not self.at_goal()[i] and isinstance(h, tuple) and self.now() >= h[1]:
                 self.handles[i] = "pending"
                 self.send(i)
         L = self.log
@@ -154,6 +172,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     np.savez_compressed(a.out, **{k: np.asarray(v) for k, v in node.log.items()},
                         goals=node.goals, retries=node.retries,
+                        t_success=np.nan if node.t_success is None else node.t_success,
                         goal_events=np.asarray(node.goal_events).reshape(-1, 2),
                         stalls=node.stalls, missed=node.missed,
                         t0_abs=node.t0 if node.t0 is not None else np.nan,

@@ -89,6 +89,7 @@ class RmfPolicyRunner(RmfDispatch, PolicyRunner):
         PolicyRunner.__init__(self, starts, goals, timeout, server_cmd, **kw)
         self._rmf_init(foreign)
         self.use_rmf = use_rmf
+        self.not_ours = set(self.foreign)
         if self.shield is not None:
             self.shield.filtered[list(self.foreign)] = False   # another vendor's robot: never ours to change
 
@@ -156,6 +157,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     np.savez_compressed(a.out, **{k: np.asarray(v) for k, v in node.log.items()},
                         goals=node.goals, retries=node.retries,
+                        t_success=np.nan if node.t_success is None else node.t_success,
                         goal_events=np.asarray(node.goal_events).reshape(-1, 2),
                         stalls=node.stalls, missed=node.missed,
                         t0_abs=node.t0 if node.t0 is not None else np.nan,

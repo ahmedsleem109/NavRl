@@ -61,13 +61,27 @@ def robots(context):
                 launch_arguments={"namespace": ns, "use_sim_time": "True", "autostart": "True",
                                   "params_file": robot_params, "use_composition": "False"}.items()),
         ])
+        dress = LaunchConfiguration("dress").perform(context)
         spawn = Node(package="gazebo_ros", executable="spawn_entity.py", output="screen",
-                     arguments=["-entity", ns, "-file", model, "-robot_namespace", ns,
+                     arguments=["-entity", ns, "-file", os.path.join(dress, ns + ".model") if dress else model, "-robot_namespace", ns,
                                 "-x", str(x), "-y", str(y), "-z", "0.01", "-Y", str(yaw),
                                 "-timeout", "120"])
         # stagger start-up to keep the laptop responsive
         actions.append(TimerAction(period=2.0 + 4.0 * i, actions=[spawn, group]))
     return actions
+
+
+def gzserver(context):
+    share = get_package_share_directory("fleet_scenarios")
+    dress = LaunchConfiguration("dress").perform(context)
+    world = os.path.join(dress, "world.world") if dress else \
+        os.path.join(share, "worlds", LaunchConfiguration("world").perform(context) + ".world")
+    return [ExecuteProcess(cmd=["gzserver", "-s", "libgazebo_ros_init.so", "-s", "libgazebo_ros_factory.so", world],
+                           output="screen", additional_env={
+                               "GAZEBO_MODEL_DATABASE_URI": "",
+                               # TurtleBot3 meshes (visual only; collisions are primitives)
+                               "GAZEBO_MODEL_PATH": os.path.join(get_package_share_directory("turtlebot3_gazebo"), "models")
+                               + ":/usr/share/gazebo-11/models:" + os.environ.get("GAZEBO_MODEL_PATH", "")})]
 
 
 def generate_launch_description():
@@ -81,10 +95,9 @@ def generate_launch_description():
         DeclareLaunchArgument("gui", default_value="false"),
         DeclareLaunchArgument("model", default_value="waffle_gt.model",
                               description="waffle_gt_gated.model: base listens to cmd_vel_gated (policy bridge)"),
-        ExecuteProcess(
-            cmd=["gzserver", "-s", "libgazebo_ros_init.so", "-s", "libgazebo_ros_factory.so",
-                 [share, "/worlds/", world, ".world"]],
-            output="screen", additional_env={"GAZEBO_MODEL_DATABASE_URI": ""}),
+        DeclareLaunchArgument("dress", default_value="",
+                              description="dir from scripts/dress_world.py: demo-video look, same physics"),
+        OpaqueFunction(function=gzserver),
         ExecuteProcess(cmd=["gzclient"], output="screen", condition=IfCondition(LaunchConfiguration("gui"))),
         OpaqueFunction(function=robots),
     ])

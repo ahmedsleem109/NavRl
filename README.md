@@ -5,11 +5,13 @@ coordinator.** navRl is a learned right-of-way layer that sits on top of each ro
 navigation stack (e.g. ROS 2 Nav2). Every few hundred milliseconds it decides, for its own robot
 only: **go, yield, back off or make way**.
 
-![Learned right-of-way + Nav2 (left) vs plain Nav2 (right), Gazebo, 4 robots, 1.1 m corridor](docs/media/gazebo_demo.gif)
+![Open-RMF (top) vs navRl (bottom), same task, one robot from another vendor (circled), Gazebo](docs/media/vs_openrmf_foreign_robot.gif)
 
-*Gazebo + Nav2, 4 robots meeting head-on in a 1.1 m corridor. Left: navRl on top of Nav2, all
-4 robots arrive. Right: plain Nav2 on the same task, the corridor jams. Full video (with
-results card): [docs/media/gazebo_demo.mp4](docs/media/gazebo_demo.mp4)*
+*Live Gazebo runs, TurtleBot3 Waffles, same task for both. The orange robot belongs to another
+vendor: plain Nav2, never yields, in neither system. Top: Open-RMF, stuck at 3/4. Bottom:
+navRl, all 4 parked on their goals. More: [8 robots, 2 foreign](docs/media/vs_openrmf_warehouse_8robots.mp4),
+[narrow aisle, all integrated](docs/media/vs_openrmf_narrow_aisle.mp4). Each clip is a single
+run; rates over many tasks are below.*
 
 ## Why
 
@@ -32,6 +34,14 @@ navRl targets exactly that situation:
   command, a stop, or a short manoeuvre.
 
 ## Results so far
+
+> **Being rerun (December 2026).** The numbers below were measured with an episode that ended
+> once every robot had *touched* its goal. We found that navRl robots often reached their goal
+> and then moved aside for others, so that rule overstated success. navRl now has a parking
+> guard ([navrl/marl/park.py](navrl/marl/park.py)): arrived robots hold their goal and only move
+> aside when another robot needs the space. Success now requires every robot to be parked on its
+> goal at the same time at the end. All tables, including the Open-RMF comparison, are being
+> rerun under this rule and will replace the ones below.
 
 All numbers use the multi-vendor conditions: a mixed fleet (3 robot types), 15 % plain-Nav2
 robots and up to 30 % message loss. Success means *every* robot reached its goal within the time
@@ -74,8 +84,10 @@ tested on a full warehouse it never saw: parking, 12 rack aisles, a packing room
 baseline, not deployable as is.
 
 **What is not shown yet:**
-- The comparison with Open-RMF. Planned conditions: Open-RMF alone vs Open-RMF + navRl, with
-  some robots not integrated, and with message loss.
+- The comparison with Open-RMF (Open-RMF alone vs navRl alone; all integrated, foreign robots,
+  30 % state/message loss, no comms) is being rerun under the stricter success rule above. Open-RMF
+  runs through our own Nav2 fleet adapter and an auto-generated nav graph, so it is our baseline
+  setup, not a verdict on Open-RMF.
 
 These are tracked in [TASKS.md](TASKS.md).
 

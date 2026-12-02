@@ -8,6 +8,9 @@
 #   foreign    : indices of robots NOT in Open-RMF (plain Nav2, another vendor's)
 #   env STATE_LOSS=0.3 : probability each robot state update to Open-RMF is lost
 #   env SEED=0, DOMAIN=44
+#   env DRESS=1        : demo look (scripts/dress_world.py: racks, floor, coloured robots), same physics
+#   env RECORD=dir     : spawn the HD demo camera and save JPEG frames + stamps.npy into dir
+#   env CAM="x y z pitch yaw" : camera pose (default: oblique view of the whole map from -y)
 # Both modes use the same Nav2 params (nav2_mppi_policy.yaml: long progress allowance, so Nav2
 # doesn't abort while Open-RMF or navRl holds a robot); only navRl adds the velocity gate.
 WORLD=$1; TASK=$2; OUT=$3; MODE=$4; shift 4; FOREIGN="$*"
@@ -34,6 +37,13 @@ INTEGRATED=$(python3 -c "f=set(map(int,'$FOREIGN'.split())); print(' '.join(str(
 
 PARAMS="params_file:=$SHARE/params/nav2_mppi_policy.yaml"
 if [ "$MODE" = rmf ]; then EXTRA="$PARAMS"; else EXTRA="model:=waffle_gt_gated.model $PARAMS"; fi
+if [ "${DRESS:-0}" = 1 ]; then
+  DRESSDIR=${OUT%.npz}.dress
+  M=waffle_gt_gated.model; [ "$MODE" = rmf ] && M=waffle_gt.model
+  "$ROOT/.venv-train/bin/python" "$ROOT/scripts/dress_world.py" "$WORLD" "$TASK" "$DRESSDIR" --model $M \
+    --share "$SHARE" ${FOREIGN:+--foreign $FOREIGN} > /dev/null || exit 5
+  EXTRA="$EXTRA dress:=$(cd "$DRESSDIR" && pwd)"
+fi
 "$ROOT/scripts/gz_kill_all.sh" || exit 3
 setsid ros2 launch fleet_scenarios multi_robot_launch.py world:=$WORLD task:=$TASK $EXTRA > "$LOG" 2>&1 &
 sleep 1
@@ -55,6 +65,22 @@ done
 if [ "$(grep -c 'lifecycle_manager_navigation.*Managed nodes are active' "$LOG")" -lt "$N" ]; then
   echo "FAILED to bring up $N robots ($WORLD $TASK)"; exit 1
 fi
+if [ -n "${RECORD:-}" ]; then
+  if [ -z "${CAM:-}" ]; then
+    CAM=$("$ROOT/.venv-train/bin/python" -c "
+import yaml, math; from navrl.sim2d import maps
+m = yaml.safe_load(open('$SHARE/tasks/$WORLD.yaml')); W, H = maps.make(m['scenario'], m['width'], m.get('layout', 'burger')).size
+p = 1.15; d = max((W / 2 + 0.3) / math.tan(0.5), (H / 2 + 0.3) / math.tan(0.5 * 9 / 16) / math.sin(p))
+print(W / 2, H / 2 - d * math.cos(p), d * math.sin(p), p, 1.5708)")
+  fi
+  read CX CY CZ CP CYAW <<< "$CAM"
+  ros2 run gazebo_ros spawn_entity.py -entity video_cam -file "$SHARE/models/video_cam_hd.model" \
+    -x "$CX" -y "$CY" -z "$CZ" -P "$CP" -Y "$CYAW" > /dev/null 2>&1
+  echo "{\"x\": $CX, \"y\": $CY, \"z\": $CZ, \"pitch\": $CP, \"yaw\": $CYAW, \"hfov\": 1.0}" > "$RECORD.cam.json"
+  ros2 run fleet_scenarios record_video --out "$RECORD" > "$RECORD.rec.log" 2>&1 &
+  RECPID=$!
+  sleep 2
+fi
 RW=""; [ "$MODE" != rmf ] && RW="--direct"   # Open-RMF assigns destinations, navRl owns local traffic
 if [ $ALONE = 0 ] && [ -n "$INTEGRATED" ]; then
   ros2 run fleet_scenarios rmf_nav2_adapter --nav-graph "$GRAPH" --robots $INTEGRATED \
@@ -71,3 +97,8 @@ ARGS="--world $WORLD --task $TASK --out $OUT --state-loss $STATE_LOSS --seed $SE
 [ $ALONE = 1 ] && ARGS="$ARGS --no-rmf"
 timeout 1500 ros2 run fleet_scenarios rmf_episode $ARGS > "${OUT%.npz}.episode.log" 2>&1
 grep -E "done:|Error|Traceback|what\(\)" "${OUT%.npz}.episode.log"
+if [ -n "${RECPID:-}" ]; then
+  sleep 3; pkill -INT -P "$RECPID" 2>/dev/null; kill -INT "$RECPID" 2>/dev/null
+  for _ in $(seq 1 30); do kill -0 "$RECPID" 2>/dev/null || break; sleep 1; done
+  tail -1 "$RECORD.rec.log"
+fi
