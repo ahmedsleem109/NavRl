@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use navRl, please cite it as below and keep the NOTICE file in any redistribution."
+title: "navRl: decentralized learned right-of-way for multi-vendor robot fleets"
+authors:
+  - family-names: "Sleem"
+    given-names: "Ahmed"
+repository-code: "https://github.com/ahmedsleem109/NavRl"
+license: Apache-2.0
+type: software
+date-released: "2026-12-02"

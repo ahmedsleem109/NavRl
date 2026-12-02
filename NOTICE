@@ -1,4 +1,13 @@
-navRl
-Copyright 2026 The navRl authors
+navRl: decentralized learned right-of-way for multi-vendor robot fleets
+Copyright 2026 Ahmed Sleem (https://github.com/ahmedsleem109)
+
+This product includes software developed by Ahmed Sleem
+(https://github.com/ahmedsleem109/NavRl).
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Attribution: under Section 4(d) of the License, any redistribution of this work or of a
+derivative work (source or binary, including products and services built on it) must
+include a readable copy of this NOTICE file, for example in the documentation or in an
+"about" / third-party notices screen. Please also cite the project in papers, reports and
+public demos that use it (see CITATION.cff).

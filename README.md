@@ -175,6 +175,12 @@ docs/              result write-ups and media
 If you run mixed-vendor robots and would like to try navRl on your site or robots, open an issue
 or start a discussion. Integration help and site-specific training are available.
 
-## License
+## License and attribution
 
-Apache License 2.0, see [LICENSE](LICENSE).
+Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Ahmed Sleem.
+
+You may use, modify and ship navRl, including commercially, **as long as you credit it**: any
+redistribution of navRl or of software built on it must include the [NOTICE](NOTICE) file
+(Apache-2.0, Section 4(d)), for example in your documentation or third-party notices. If you use
+navRl in a paper, report or public demo, please cite it ([CITATION.cff](CITATION.cff); GitHub's
+"Cite this repository" button gives BibTeX).
